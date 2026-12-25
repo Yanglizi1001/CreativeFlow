@@ -12,5 +12,6 @@ import './review-refinements.css';
 import './widget-refinements.css';
 import './collaboration/integration.css';
 import './opinion-sorting.css';
+import './daily.css';
 
 createRoot(document.getElementById('root')).render(<App />);

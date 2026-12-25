@@ -15,19 +15,34 @@ export function useOpinionSorter(settings,locked=false){
  const orders=useRef(new Map());
  return (entries,key='list',itemOf=value=>value)=>{
   const cache=orders.current.get(key);
-  if(locked&&cache){const current=new Map(entries.map(e=>[itemOf(e).id,e]));return cache.map(id=>current.get(id)).filter(Boolean);}
-  const result=sortOpinions(entries,settings,itemOf);orders.current.set(key,result.map(e=>itemOf(e).id));return result;
+  let result;
+  if(locked&&cache){
+   const current=new Map(entries.map(entry=>[itemOf(entry).id,entry]));
+   result=[];
+   for(const id of cache){
+    if(!current.has(id))continue;
+    result.push(current.get(id));
+    current.delete(id);
+   }
+   result.push(...current.values());
+  }else result=sortOpinions(entries,settings,itemOf);
+  orders.current.set(key,result.map(entry=>itemOf(entry).id));
+  return result;
  };
 }
-export function OpinionSortControls({value,onChange,error,disabled=false,compact=false,scope='task'}){
+export function OpinionSortControls({value,onChange,error,disabled=false,compact=false,scope='task',collapseFilters=false}){
  const changeMode=mode=>onChange({...value,mode,direction:mode==='created'||mode==='updated'?'desc':'asc'});
- return <div className={`opinion-sort-controls ${compact?'compact':''}`} aria-label="修改意见排序设置"><div className="opinion-sort-row">
-  <AcrylicSelect label="意见排序" disabled={disabled} value={value.mode} options={[{value:'original',label:'原始顺序'},{value:'timeline',label:'视频时间码'},{value:'created',label:'意见创建时间'},{value:'updated',label:'最近修改时间'}]} onChange={changeMode}/>
-  {value.mode!=='original'?<Button disabled={disabled} aria-label="切换意见排序方向" onClick={()=>onChange({...value,direction:value.direction==='asc'?'desc':'asc'})}>{value.mode==='timeline'?(value.direction==='asc'?'从前到后':'从后到前'):(value.direction==='desc'?'最新优先':'最早优先')}</Button>:null}
+ const filters=<>
   <label title="按视频时间码排序时，在整体意见与时间点意见各组内生效"><input type="checkbox" checked={value.openFirst} disabled={disabled} aria-label="未完成优先" onChange={e=>onChange({...value,openFirst:e.target.checked})}/>未完成优先</label>
   {value.mode==='timeline'?<label><input type="checkbox" checked={value.generalFirst} disabled={disabled} aria-label="整体意见置顶" onChange={e=>onChange({...value,generalFirst:e.target.checked})}/>整体意见置顶</label>:null}
   <Button disabled={disabled} aria-label="恢复默认意见排序" onClick={()=>onChange(normalizeOpinionSort({},scope))}>重置</Button>
+ </>;
+ return <div className={`opinion-sort-controls ${compact?'compact':''}`} aria-label="修改意见排序设置"><div className="opinion-sort-row">
+  <AcrylicSelect label="意见排序" disabled={disabled} value={value.mode} options={[{value:'original',label:'原始顺序'},{value:'timeline',label:'视频时间码'},{value:'created',label:'意见创建时间'},{value:'updated',label:'最近修改时间'}]} onChange={changeMode}/>
+  {value.mode!=='original'?<Button disabled={disabled} aria-label="切换意见排序方向" onClick={()=>onChange({...value,direction:value.direction==='asc'?'desc':'asc'})}>{value.mode==='timeline'?(value.direction==='asc'?'从前到后':'从后到前'):(value.direction==='desc'?'最新优先':'最早优先')}</Button>:null}
+  {!collapseFilters&&filters}
   </div>
+  {collapseFilters&&<details className="review-sort-filters"><summary>筛选</summary><div className="opinion-sort-row">{filters}</div></details>}
   {error?<small role="status">{error}</small>:null}{disabled?<small className="opinion-sort-hint">编辑结束后更新排序</small>:null}
  </div>;
 }

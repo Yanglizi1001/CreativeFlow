@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import appIcon from './assets/app-icon-c.png';
 import { useColors } from './ColorContext';
@@ -54,7 +54,7 @@ export function useEscape(onEscape, active = true) {
   useEffect(() => {
     if (!active) return undefined;
     const handleKeyDown = event => {
-      if (event.key === 'Escape' && escapeStack.at(-1) === handleKeyDown && !event.defaultPrevented) { event.preventDefault(); handlerRef.current?.(); }
+      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && escapeStack.at(-1) === handleKeyDown && !event.defaultPrevented) { event.preventDefault(); handlerRef.current?.(); }
     };
     escapeStack.push(handleKeyDown);
     window.addEventListener('keydown', handleKeyDown);
@@ -107,6 +107,8 @@ export function AcrylicSelect({ value, options, onChange, label, className = '',
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
   const menuRef = useRef(null);
+  const closeAndFocus = () => { setOpen(false); triggerRef.current?.focus(); };
+  useEscape(closeAndFocus, open);
   const currentOption = options.map(option => typeof option === 'string' ? { value: option, label: option } : option).find(option => option.value === value);
   useEffect(() => {
     if (!open) return undefined;
@@ -121,21 +123,24 @@ export function AcrylicSelect({ value, options, onChange, label, className = '',
     };
     position();
     const close = event => { if (!event.target.closest('[data-color-editor]') && !rootRef.current?.contains(event.target) && !menuRef.current?.contains(event.target)) setOpen(false); };
-    const escape = event => { if (event.key === 'Escape' && !event.target.closest('[data-color-editor]')) { event.preventDefault(); setOpen(false); triggerRef.current?.focus(); } };
     document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', escape);
     window.addEventListener('resize', position);
     window.addEventListener('scroll', position, true);
-    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape); window.removeEventListener('resize', position); window.removeEventListener('scroll', position, true); };
+    return () => { document.removeEventListener('pointerdown', close); window.removeEventListener('resize', position); window.removeEventListener('scroll', position, true); };
   }, [open, options.length, creatable]);
   const create = () => {
     const next = draft.trim();
     if (!next) return;
     onCreate?.(next);
     setDraft('');
-    setOpen(false);
+    closeAndFocus();
   };
   const menu = open ? <div className="acrylic-menu acrylic-menu-portal" style={menuStyle} role="listbox" aria-label={label} ref={menuRef} onKeyDown={event => {
+    if (event.key === 'Tab' && !event.defaultPrevented && menuRef.current?.contains(event.target)) {
+      event.preventDefault();
+      closeAndFocus();
+      return;
+    }
     if (event.target.tagName === 'INPUT') return;
     const buttons = [...menuRef.current.querySelectorAll('[role="option"]')];
     const index = buttons.indexOf(document.activeElement);
@@ -168,27 +173,80 @@ export function AcrylicSelect({ value, options, onChange, label, className = '',
   </div>;
 }
 
+const overlayStack = [];
+const tabbableSelector = 'button, input, textarea, select, a[href], summary, [tabindex], [contenteditable="true"]';
+const modalTextField = '.modal-body textarea, .modal-body input:not([type]), .modal-body input:is([type="text"],[type="search"],[type="url"],[type="email"],[type="password"])';
+const canFocus = node => node?.isConnected && !node.matches(':disabled') && node.getClientRects().length && getComputedStyle(node).visibility === 'visible';
+const tabStops = surface => [...surface.querySelectorAll(tabbableSelector)].filter(node => node.tabIndex >= 0 && canFocus(node));
+const focusInitial = (surface, preferInput) => {
+  const stops = tabStops(surface);
+  const field = preferInput && stops.find(node => node.matches(modalTextField));
+  (field || stops[0] || surface).focus({preventScroll:true});
+};
+
+function useOverlayFocus(focusKey, preferInput = false) {
+  const ref = useRef(null);
+  const previousKey = useRef(focusKey);
+  useLayoutEffect(() => {
+    const surface = ref.current;
+    if(!surface)return;
+    const opener = document.activeElement;
+    let lastInside;
+    overlayStack.push(surface);
+    const remember = event => { lastInside = event.target; };
+    const restoreInside = () => {
+      if(overlayStack.at(-1)!==surface || document.activeElement!==document.body)return;
+      if(canFocus(lastInside))lastInside.focus({preventScroll:true});
+      else focusInitial(surface,preferInput);
+    };
+    const trap = event => {
+      if(event.key!=='Tab'||event.defaultPrevented||overlayStack.at(-1)!==surface)return;
+      const stops = tabStops(surface);
+      const edge = event.shiftKey?stops[0]:stops.at(-1);
+      if(!edge || event.target===edge || event.target===surface){
+        event.preventDefault();
+        (event.shiftKey?stops.at(-1)||surface:stops[0]||surface).focus();
+      }
+    };
+    surface.addEventListener('focusin',remember);
+    surface.addEventListener('keydown',trap);
+    window.addEventListener('focus',restoreInside);
+    return () => {
+      surface.removeEventListener('focusin',remember);
+      surface.removeEventListener('keydown',trap);
+      window.removeEventListener('focus',restoreInside);
+      overlayStack.splice(overlayStack.indexOf(surface),1);
+      Promise.resolve().then(() => {
+        const parent = overlayStack.at(-1);
+        if(document.activeElement===document.body && (!parent || parent.contains(opener)) && canFocus(opener))opener.focus({preventScroll:true});
+      });
+    };
+  }, [preferInput]);
+  useLayoutEffect(() => {
+    const surface = ref.current;
+    const changedStep = previousKey.current !== focusKey;
+    previousKey.current = focusKey;
+    if (!surface || overlayStack.at(-1) !== surface) return;
+    const active = document.activeElement;
+    if(!surface.contains(active) || changedStep && preferInput && !active?.matches(modalTextField))focusInitial(surface,preferInput);
+  }, [focusKey,preferInput]);
+  return ref;
+}
+
 export function Modal({ title, children, onClose, footer,className='' }) {
   useEscape(onClose);
-  const dialogRef = useRef(null);
-  useEffect(() => {
-    const previous = document.activeElement;
-    const dialog = dialogRef.current;
-    (dialog.querySelector('.modal-body input:not([type="checkbox"]):not([type="hidden"]), .modal-body textarea') || dialog.querySelector('button') || dialog).focus();
-    const trap = event => {
-      if (event.target.closest('[data-color-editor]')) return;
-      if (event.key !== 'Tab') return;
-      const nodes = [...dialog.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea,select,[tabindex="0"]')].filter(el=>el.getClientRects().length);
-      const first=nodes[0], last=nodes.at(-1);
-      if(event.shiftKey && document.activeElement===first){ event.preventDefault(); last?.focus(); }
-      else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first?.focus();}
-    };
-    dialog.addEventListener('keydown',trap);
-    return () => { dialog.removeEventListener('keydown',trap); previous?.focus?.(); };
-  }, []);
+  const dialogRef = useOverlayFocus(title,true);
   return createPortal(<div className="modal-backdrop">
     <section ref={dialogRef} className={`modal ${className}`} role="dialog" aria-label={title} aria-modal="true" tabIndex="-1"><header><h2>{title}</h2><button onClick={onClose} aria-label="关闭"><Icon name="close" /></button></header><div className="modal-body">{children}</div>{footer ? <footer>{footer}</footer> : null}</section>
   </div>, document.body);
+}
+
+export function OverlayDrawer({title,className,onClose,children}) {
+  const ref=useOverlayFocus(title);
+  return <>
+    <button type="button" className="drawer-scrim" tabIndex={-1} aria-label={`关闭${title}`} onClick={onClose}/>
+    <aside ref={ref} className={className} aria-label={title} tabIndex={-1}>{children}</aside>
+  </>;
 }
 
 export function Breadcrumbs({ items }) {
@@ -228,21 +286,29 @@ export function ExplorerPanel({ title, label, storageKey, actions, className = '
 
 export function ResizeHandle({ width, setWidth, resetWidth, min, max, side = 'right', label = '调整侧栏宽度' }) {
   const start = event => {
+    if (!event.isPrimary || event.button !== 0) return;
     event.preventDefault();
+    const pointerId = event.pointerId;
     const startX = event.clientX;
     const startWidth = width;
     document.body.classList.add('panel-resizing');
     const move = pointer => {
+      if (pointer.pointerId !== pointerId) return;
       const delta = side === 'left' ? startX - pointer.clientX : pointer.clientX - startX;
       setWidth(Math.min(max, Math.max(min, startWidth + delta)));
     };
-    const finish = () => {
+    const finish = pointer => {
+      if (pointer.type !== 'blur' && pointer.pointerId !== pointerId) return;
       document.body.classList.remove('panel-resizing');
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      window.removeEventListener('blur', finish);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+    window.addEventListener('blur', finish);
   };
   return <button type="button" className={`resize-handle ${side}`} aria-label={label} title="拖拽调整宽度，双击恢复默认" onPointerDown={start} onDoubleClick={resetWidth}><span /></button>;
 }

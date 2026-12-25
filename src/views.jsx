@@ -5,6 +5,8 @@ import {canEditOpinion} from './collaboration/permissions';
 import { taskColor } from './calendarLayout';
 import { projectColor, readableText } from './colors';
 import { Gantt } from './Schedule';
+import {useDaily,DailyEditor,range} from './Daily.jsx';
+import {resolve,blank,byTime,timeline} from './daily.mjs';
 import { MonthCalendar } from './MonthCalendar';
 import { taskOnDate, taskPeriod } from './calendarLayout';
 import { TaskInspector } from './TaskInspector';
@@ -13,7 +15,7 @@ import { useViewState } from './viewState';
 import React, { useEffect, useMemo, useState } from 'react';
 import { countItems } from './data';
 import { dateKey, parseDate, weekBounds, monthCells, shiftDate } from './dates';
-import { AcrylicSelect, Breadcrumbs, Button, Check, Icon, StatusTag, TypeIcon, useEscape } from './ui';
+import { AcrylicSelect, Breadcrumbs, Button, Check, Icon, OverlayDrawer, StatusTag, TypeIcon, useEscape } from './ui';
 
 const workViews = [
   { value: 'all', label: '全部任务' },
@@ -31,31 +33,95 @@ function matchesWorkView(task, view) {
   return task.status === '已交付';
 }
 
-export function TodayView({ flow, onNewProject, onNewTask, onOpenTask }) {
-  const [workView, setWorkView] = useViewState('TodayView-workView', 'all');
-  const tasks = useMemo(() => flow.db.projects.flatMap(project => project.tasks.map(task => ({ ...task, project }))).filter(task => matchesWorkView(task, workView)).sort((a, b) => (a.due || '').localeCompare(b.due || '')), [flow.db.projects, workView]);
-  const openCount = flow.db.projects.flatMap(project => project.tasks.flatMap(task => task.versions.flatMap(version => version.lists.flatMap(list => list.items)))).filter(item => !item.done).length;
-  return <main className="page today-page">
-    <div className="page-heading"><div><h1>今日</h1><p>直接处理具体任务，并根据工作阶段切换视图。</p></div><div className="heading-actions"><span className="date-label">{new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })}</span><CreateActions onTask={onNewTask} onProject={onNewProject}/></div></div>
-    <section className="summary-strip"><div><strong>{tasks.length}</strong><span>当前视图任务</span></div><div><strong>{flow.db.projects.filter(project => project.status === '进行中').length}</strong><span>进行中的项目</span></div><div><strong>{openCount}</strong><span>未完成修改意见</span></div></section>
-    <section className="page-section today-work"><div className="section-title"><div><h2>{workViews.find(item => item.value === workView)?.label}</h2><span>{tasks.length} 项</span></div><AcrylicSelect value={workView} options={workViews} onChange={setWorkView} label="今日工作视图" /></div>
-      <div className="task-list enhanced">{tasks.map(task => { const progress = countItems(task); return <button key={`${task.project.id}-${task.id}`} onClick={() => onOpenTask(task.project.id, task.id)}><span className="type-icon"><TypeIcon type={task.type} /></span><span className="task-primary"><strong>{task.name}</strong><small>{task.project.name}</small></span><StatusTag value={task.project.status} kind="project" compact /><StatusTag value={task.status} compact /><time>{task.due || '未设日期'}</time><span className="fraction">{progress.done}/{progress.total}</span><Icon name="chevron" /></button>; })}{tasks.length === 0 ? <div className="inline-empty">当前视图没有任务</div> : null}</div>
-    </section>
-  </main>;
+export function TodayView({flow,plan,day,locate,onOpenTask,onReview,onNewProject}){
+  const [stage,setStage]=useViewState('TodayView-workView','all');
+  const [project,setProject]=useViewState('today-project','');
+  const [status,setStatus]=useViewState('today-arranged','');
+  const [reverse,sort]=useViewState('today-desc',false);
+  const rows=plan.options.map(t=>{
+    const p=flow.db.projects.find(p=>p.id===t.projectId),task=p.tasks.find(a=>a.id===t.taskId);
+    const linked=plan.items.filter(a=>a.projectId===p.id&&a.taskId===task.id);
+    const active=linked.find(a=>a.date===day&&a.state!=='done')||linked.find(a=>a.state!=='done')||linked.at(-1);
+    return {p,t,task,linked,active};
+  }).filter(({p,task,active})=>(!project||project===p.id)&&matchesWorkView(task,stage)&&(!status||(status==='yes')===!!active))
+    .sort((a,b)=>!a.t.due&&!b.t.due?0:!a.t.due?1:!b.t.due?-1:(reverse?-1:1)*a.t.due.localeCompare(b.t.due));
+  const count=rows.filter(r=>r.active).length;
+  return <main className="page today-page"><div className="project-filters">
+    <h2>项目任务</h2>
+    <select aria-label="项目筛选" value={project} onChange={e=>setProject(e.target.value)}><option value="">全部项目</option>{flow.db.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
+    <select aria-label="阶段筛选" value={stage} onChange={e=>setStage(e.target.value)}>{workViews.map(w=><option key={w.value} value={w.value}>{w.label}</option>)}</select>
+    <select aria-label="安排筛选" value={status} onChange={e=>setStatus(e.target.value)}><option value="">全部安排</option><option value="yes">已安排</option><option value="no">未安排</option></select>
+    <button className="button" onClick={()=>sort(!reverse)}>截止日 {reverse?'↓':'↑'}</button>
+    <button className="button" onClick={()=>{setProject('');setStage('all');setStatus('')}}>重置</button>
+    <Button onClick={()=>onNewProject()}>新建项目</Button></div>
+    <table className="delivery"><thead><tr>{['交付任务','阶段','截止日','待处理意见','我的安排','操作'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{rows.map(({p,t,task,linked,active})=>{
+        const v=t.versions.at(-1);
+        const add=()=>plan.edit({...blank(day),projectId:p.id,taskId:task.id});
+        return <tr key={JSON.stringify([p.id,task.id])}>
+          <td><button onClick={()=>onOpenTask(p.id,task.id)}>{p.name}<small>{task.name} {v?.name}</small></button></td>
+          <td><StatusTag value={task.status} compact/></td><td>{t.due||'未设置'}</td>
+          <td><button onClick={()=>v&&t.video?onReview(p.id,task.id,v.id):onOpenTask(p.id,task.id)}>{v?v.count+' 条 · '+v.name:'无版本'}</button></td>
+          <td>{active?<button onClick={()=>locate(active)}>{active.state==='done'?'已完成 · ':''}{active.date||'未定日期'} {active.start}{linked.length>1?' · 共 '+linked.length+' 项':''}</button>:'未安排'}</td>
+          <td><button onClick={active?()=>locate(active):add}>{active?'查看日程':day===plan.today?'加入今天':'加入 '+day}</button>
+            {active&&<button onClick={add}>再安排一次</button>}</td>
+        </tr>
+      })}</tbody></table><p>共 {rows.length} 项交付　·　已安排 {count} 项　·　未安排 {rows.length-count} 项</p></main>
 }
 
 export function CalendarView({ flow, onNewProject, onNewTask, onOpenTask }) {
+  const plan=useDaily(flow);
+  const [personal,togglePersonal]=useViewState('daily-calendar-personal',true);
+  const [periods,togglePeriods]=useViewState('daily-calendar-periods',true);
+  const [deadlines,toggleDeadlines]=useViewState('daily-calendar-deadlines',true);
   const [mode, setMode] = useViewState('CalendarView-mode', 'month');
   const [selectedDate, setSelectedDate] = useState(() => sessionStorage.getItem('calendar-date') || dateKey());
   const [drawer, setDrawer] = useState(null);
-  useEscape(() => setDrawer(null), Boolean(drawer));
-  const tasks = useMemo(() => flow.db.projects.flatMap(project => project.tasks.map(task => ({ ...task, project }))), [flow.db.projects]);
+  useEscape(() => setDrawer(null), Boolean(drawer)&&!plan.draft);
+  const tasks = useMemo(() => flow.db.projects.flatMap(project => project.tasks.flatMap(task => {
+    const due=task.due||project.due;
+    if (!due) return [];
+    if (!periods) return deadlines?[{...task,project,start:due,due,name:'截止 · '+task.name}]:[];
+
+    return [{...task,project,due}];
+  })), [flow.db.projects,periods,deadlines]);
   useEffect(()=>{if(!drawer||drawer.type==='day')return;const exists=d=>d?.type==='day'||flow.db.projects.some(p=>p.id===d?.projectId&&(d.type==='project'||p.tasks.some(t=>t.id===d.taskId)));if(!exists(drawer)){let back=drawer.back;while(back&&!exists(back))back=back.back;setDrawer(back||null);if(back?.type==='task')flow.selectPath(back);}},[flow.db.projects,drawer]);
   const selectedIso = selectedDate;
   const [weekStart, weekEnd] = weekBounds(selectedIso);
   useEffect(() => { sessionStorage.setItem('calendar-date', selectedDate); }, [selectedDate]);
   const agendaTasks = useMemo(() => tasks.filter(task => mode === 'day' ? taskOnDate(task,selectedIso) : mode === 'week' ? taskPeriod(task).start <= weekEnd && taskPeriod(task).end >= weekStart : task.due?.startsWith(selectedIso.slice(0, 7))).sort((a, b) => (a.due || '').localeCompare(b.due || '')), [tasks, mode, selectedIso]);
-  const days = monthCells(selectedIso);
+  const mine=personal && mode!=='gantt'?plan.items.filter(a=>a.date):[];
+  const marks={};
+  if(deadlines)for(const t of tasks)marks[t.due]=(marks[t.due]||0)+1;
+  function drag(e,a){e.dataTransfer.setData('application/x-daily',a.id)}
+  function drop(e,date){
+    e.preventDefault();
+    const a=mine.find(a=>a.id===e.dataTransfer.getData('application/x-daily'));
+    if(a&&date!==a.date)plan.put({...a,date});
+  }
+  const counts=mine.reduce((c,a)=>{c[a.date]=(c[a.date]||0)+1;return c},{});
+  function personalList(from,to=from){
+    if(!personal||mode==='gantt')return null;
+    const rows=mine.filter(a=>a.date>=from&&a.date<=to).sort((a,b)=>a.date.localeCompare(b.date)||byTime(a,b));
+    const scaled=mode==='day'&&!drawer;
+    const {first,last,blocks,columns}=timeline(rows);
+    return <div className={'daily-agenda'+(scaled?' daily-scale':'')}>
+      {from!==to&&<div className="daily-week">{Array.from({length:7},(_,i)=>{
+        const date=shiftDate(from,'day',i);
+        return <button key={date} onDragOver={e=>e.preventDefault()} onDrop={e=>drop(e,date)} onClick={()=>{setSelectedDate(date);setMode('day')}}>{date.slice(5)} · {counts[date]||0} 项</button>
+      })}</div>}
+      <button onClick={()=>plan.edit(blank(from===to?from:selectedDate))}>＋ 新建个人事项</button>
+      {scaled&&<div className="scale-track" style={{height:(last-first)*48,minWidth:columns*150+60}}>
+        {Array.from({length:last-first},(_,i)=><time style={{top:i*48}} key={i}>{String(first+i).padStart(2,'0')}:00</time>)}
+        {blocks.map(({a,lane,top,height})=>{
+          const label=range(a)+'　'+resolve(a,plan.options).title;
+          return <button key={a.id} title={label} onClick={()=>plan.edit(a)}
+            style={{top,height,left:'calc(56px + (100% - 56px) * '+lane/columns+')',width:'calc((100% - 56px) / '+columns+' - 3px)'}}>{a.state==='done'?'✓ ':a.state==='waiting'?'等待 · ':a.state==='active'?'进行中 · ':''}{label}</button>
+        })}
+      </div>}
+      {rows.filter(a=>!scaled||!a.start).map(a=><button key={a.id} draggable onDragStart={e=>drag(e,a)} onClick={()=>plan.edit(a)}>{a.state==='done'?'✓ ':a.state==='waiting'?'等待 · ':a.state==='active'?'进行中 · ':''}{from!==to?a.date.slice(5)+' ':''}{range(a)}　{resolve(a,plan.options).title}</button>)}
+    </div>;
+  }
   const showTask = (task, back = null) => { flow.selectPath({projectId:task.project.id,taskId:task.id}); setDrawer({type:'task',projectId:task.project.id,taskId:task.id,back}); };
   const showProject = (project, back = null) => setDrawer({type:'project',projectId:project.id,back});
   const backPanel = () => { const previous=drawer?.back; if(previous?.type==='task')flow.selectPath({projectId:previous.projectId,taskId:previous.taskId}); setDrawer(previous||null); };
@@ -65,16 +131,25 @@ export function CalendarView({ flow, onNewProject, onNewTask, onOpenTask }) {
     
     <div className="page-heading"><div><h1>计划</h1><p>以月、周、日查看具体任务和所处阶段。</p></div><div className="heading-actions"><div className="segmented">{[['month', '月'], ['week', '周'], ['day', '日'], ['gantt','甘特']].map(([id, label]) => <button key={id} className={mode === id ? 'active' : ''} onClick={() => setMode(id)}>{label}</button>)}</div><CreateActions onTask={()=>onNewTask(selectedDate,drawer?.projectId)} onProject={()=>onNewProject(selectedDate)}/></div></div>
     <div className="calendar-toolbar"><Button icon="left" aria-label="上一周期" onClick={() => { setSelectedDate(shiftDate(selectedDate, mode==='gantt'?'month':mode, -1)); setDrawer(null); }} /><strong>{(mode === 'month'||mode==='gantt') ? selectedIso.slice(0, 7) : mode === 'week' ? `${weekStart} — ${weekEnd}` : selectedIso}</strong><Button icon="right" aria-label="下一周期" onClick={() => { setSelectedDate(shiftDate(selectedDate, mode, 1)); setDrawer(null); }} /><Button onClick={() => { setSelectedDate(dateKey()); setDrawer({ type: 'day', day: dateKey() }); }}>今天</Button></div>
-    {mode === 'gantt' ? <Gantt projects={flow.db.projects} date={selectedDate} onProject={project=>showProject(project)} onTask={(project,task)=>showTask({...task,project})} onOpenTask={onOpenTask}/> : mode === 'month' ? <MonthCalendar value={selectedDate} tasks={tasks} selected={selectedDate} onDay={showDay} onDetail={showDetail}/> : <div className="agenda">{agendaTasks.map(task => <button key={`${task.project.id}-${task.id}`} onClick={() => showDetail(task)}><time>{task.due || '未设日期'}</time><i style={{ background: taskColor(task) }} /><span><strong>{task.name}</strong><small>{task.project.name}</small></span><StatusTag value={task.project.status} kind="project" compact /><StatusTag value={task.status} compact /><Icon name="chevron" /></button>)}{agendaTasks.length === 0 ? <div className="inline-empty">这一天没有安排任务</div> : null}</div>}
+    {mode!=='gantt'&&<div className="daily-filters">
+      <label><input type="checkbox" checked={personal} onChange={e=>togglePersonal(e.target.checked)}/> 我的日程</label>
+      <label><input type="checkbox" checked={periods} onChange={e=>togglePeriods(e.target.checked)}/> 项目排期</label>
+      <label><input type="checkbox" checked={deadlines} onChange={e=>toggleDeadlines(e.target.checked)}/> 项目截止日</label>
+      {plan.undo&&<button className="button" onClick={()=>plan.save(plan.undo)}>撤销日程变更</button>}
+      {plan.error&&<span role="alert">{plan.error}</span>}
+    </div>}
+    {mode==='week'?personalList(weekStart,weekEnd):mode==='day'||mode==='month'?personalList(selectedDate):null}
+    <DailyEditor plan={plan}/>
+    {mode === 'gantt' ? <Gantt projects={flow.db.projects} date={selectedDate} onProject={project=>showProject(project)} onTask={(project,task)=>showTask({...task,project})} onOpenTask={onOpenTask}/> : mode === 'month' ? <MonthCalendar marks={marks} drop={personal?drop:null} counts={counts} value={selectedDate} tasks={tasks} selected={selectedDate} onDay={showDay} onDetail={showDetail}/> : <div className="agenda">{agendaTasks.map(task => <button key={`${task.project.id}-${task.id}`} onClick={() => showDetail(task)}><time>{task.realDue?'排期至 ':''}{task.due || '未设日期'}</time><i style={{ background: taskColor(task) }} /><span><strong>{task.name}</strong><small>{task.project.name}</small></span><StatusTag value={task.project.status} kind="project" compact /><StatusTag value={task.status} compact /><Icon name="chevron" /></button>)}{agendaTasks.length === 0 ? <div className="inline-empty">此时段没有项目任务</div> : null}</div>}
     {drawer?.type === 'task' && flow.active.task ? <TaskInspector key={drawer.taskId} flow={flow} onClose={()=>setDrawer(null)} onBack={drawer.back?backPanel:undefined} onProject={()=>showProject(flow.active.project,drawer)}/> : null}
     {drawer?.type === 'project' ? <CalendarDetail selected={drawer} flow={flow} onClose={() => setDrawer(null)} onBack={drawer.back?backPanel:undefined} onInspectTask={(projectId,taskId)=>{const project=flow.db.projects.find(p=>p.id===projectId);const task=project?.tasks.find(t=>t.id===taskId);if(task)showTask({...task,project},drawer);}} /> : null}
-    {drawer?.type === 'day' ? <DayPlanDrawer day={drawer.day} tasks={tasks.filter(task => taskOnDate(task,drawer.day))} flow={flow} onClose={() => setDrawer(null)} onShowProject={task=>showProject(task.project,drawer)} onShowTask={task=>showTask(task,drawer)} onNewProject={()=>onNewProject(drawer.day)} onNewTask={() => { const ids=[...new Set(tasks.filter(task=>taskOnDate(task,drawer.day)).map(task=>task.project.id))];onNewTask(drawer.day,ids.length===1?ids[0]:undefined); }} /> : null}
+    {drawer?.type === 'day' ? <DayPlanDrawer personal={personalList(drawer.day)} day={drawer.day} tasks={tasks.filter(task => taskOnDate(task,drawer.day))} flow={flow} onClose={() => setDrawer(null)} onShowProject={task=>showProject(task.project,drawer)} onShowTask={task=>showTask(task,drawer)} onNewProject={()=>onNewProject(drawer.day)} onNewTask={() => { const ids=[...new Set(tasks.filter(task=>taskOnDate(task,drawer.day)).map(task=>task.project.id))];onNewTask(drawer.day,ids.length===1?ids[0]:undefined); }} /> : null}
   </main>;
 }
 
-function DayPlanDrawer({ day, tasks, flow, onClose, onShowProject, onShowTask, onNewProject, onNewTask }) {
+function DayPlanDrawer({ personal, day, tasks, flow, onClose, onShowProject, onShowTask, onNewProject, onNewTask }) {
   const [versions, setVersions] = useState({});
-  return <><button className="drawer-scrim" aria-label="关闭今日计划" onClick={onClose} /><aside className="calendar-drawer day-plan-drawer"><header><div><h2>{day} · 当日计划</h2><small>共 {new Set(tasks.map(task => task.project.id)).size} 个项目 · {tasks.length} 个任务</small></div><button onClick={onClose} aria-label="关闭"><Icon name="close" /></button></header><div className="day-plan-list">{tasks.map(task => { const version = task.versions.find(item => item.id === versions[task.id]) || task.versions.at(-1); const progress = countItems(task); return <section key={task.id}><button className="day-project" onClick={() => onShowProject(task)}><span style={{ background: projectColor(task.project), color: readableText(projectColor(task.project)) }}><TypeIcon type={task.project.type} /></span><strong>{task.project.name}</strong><Icon name="chevron" /></button><div className="day-task"><div className="day-task-title"><TypeIcon type={task.type} /><button className="day-task-open" onClick={()=>onShowTask(task)}>{task.name}</button><AcrylicSelect className="compact-version-select" value={version?.id} options={task.versions.map(item => ({ value: item.id, label: item.name }))} label="选择任务版本" onChange={value => setVersions(current => ({ ...current, [task.id]: value }))} /></div><div className="day-task-tags"><StatusTag value={task.project.status} kind="project" compact /><StatusTag value={task.status} compact /></div><p><Icon name="calendar" size={14} />计划完成：{task.due || '未设置'}</p><p><Icon name="list" size={14} />当前版本：{version?.file?.name || version?.name || '尚未建立'}</p><div className="day-progress"><span>任务进度</span><b>{progress.total ? Math.round(progress.done / progress.total * 100) : 0}%</b><i><em style={{ width: `${progress.total ? progress.done / progress.total * 100 : 0}%` }} /></i></div><button className="project-detail-link" onClick={() => onShowProject(task)}>查看项目详情 <Icon name="chevron" size={14} /></button></div></section>; })}{!tasks.length ? <div className="day-empty"><Icon name="calendar" size={30} /><strong>当天还没有计划</strong><span>可以新建项目或为当前项目添加任务。</span></div> : null}</div><footer><Button icon="plus" onClick={onNewProject}>新建项目</Button><Button variant="primary" icon="plus" onClick={onNewTask}>新增任务</Button></footer></aside></>;
+  return <OverlayDrawer title="今日计划" className="calendar-drawer day-plan-drawer" onClose={onClose}><header><div><h2>{day} · 当日计划</h2><small>共 {new Set(tasks.map(task => task.project.id)).size} 个项目 · {tasks.length} 个任务</small></div><button onClick={onClose} aria-label="关闭"><Icon name="close" /></button></header><div className="day-plan-list">{personal}{tasks.map(task => { const version = task.versions.find(item => item.id === versions[task.id]) || task.versions.at(-1); const progress = countItems(task); return <section key={task.id}><button className="day-project" onClick={() => onShowProject(task)}><span style={{ background: projectColor(task.project), color: readableText(projectColor(task.project)) }}><TypeIcon type={task.project.type} /></span><strong>{task.project.name}</strong><Icon name="chevron" /></button><div className="day-task"><div className="day-task-title"><TypeIcon type={task.type} /><button className="day-task-open" onClick={()=>onShowTask(task)}>{task.name}</button><AcrylicSelect className="compact-version-select" value={version?.id} options={task.versions.map(item => ({ value: item.id, label: item.name }))} label="选择任务版本" onChange={value => setVersions(current => ({ ...current, [task.id]: value }))} /></div><div className="day-task-tags"><StatusTag value={task.project.status} kind="project" compact /><StatusTag value={task.status} compact /></div><p><Icon name="calendar" size={14} />计划完成：{task.realDue || task.due || '未设置'}</p><p><Icon name="list" size={14} />当前版本：{version?.file?.name || version?.name || '尚未建立'}</p><div className="day-progress"><span>任务进度</span><b>{progress.total ? Math.round(progress.done / progress.total * 100) : 0}%</b><i><em style={{ width: `${progress.total ? progress.done / progress.total * 100 : 0}%` }} /></i></div><button className="project-detail-link" onClick={() => onShowProject(task)}>查看项目详情 <Icon name="chevron" size={14} /></button></div></section>; })}{!tasks.length && !personal ? <div className="day-empty"><Icon name="calendar" size={30} /><strong>当天没有项目安排</strong><span>可以新建项目或为当前项目添加任务。</span></div> : null}</div><footer><Button icon="plus" onClick={onNewProject}>新建项目</Button><Button variant="primary" icon="plus" onClick={onNewTask}>新增任务</Button></footer></OverlayDrawer>;
 }
 
 function CalendarDetail({ selected, flow, onClose, onBack, onInspectTask }) {

@@ -8,7 +8,7 @@ const { installCollaboration } = require('./collaboration.cjs');
 if(process.env.CREATIVEFLOW_TEST_PROFILE){const directory=path.resolve(process.env.CREATIVEFLOW_TEST_PROFILE);if(!directory.startsWith(path.resolve(require('os').tmpdir())+path.sep)||!path.basename(directory).startsWith('creativeflow-071-'))throw Error('Invalid isolated test profile');app.setPath('userData',directory);app.setPath('crashDumps',path.join(directory,'crashes'));}
 
 let mainWindow;
-let widgetWindow;
+let widgets;
 let tray;
 let trayMenu;
 let desktopPreferences;
@@ -34,7 +34,7 @@ async function openManager(){
 function setDesktopPreferences(patch) {
   if(typeof patch?.launchAtLogin==='boolean')app.setLoginItemSettings({name:'CreativeFlow',openAtLogin:patch.launchAtLogin,path:managerExecutable(),args:['--startup']});
   desktopPreferences = writePreferences(app.getPath('userData'), desktopPreferences, patch);
-  if (widgetWindow && !widgetWindow.isDestroyed()) widgetWindow.setAlwaysOnTop(desktopPreferences.widgetAlwaysOnTop);
+  if(typeof patch?.widgetAlwaysOnTop==='boolean')widgets?.setTop(desktopPreferences.widgetAlwaysOnTop);
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('desktop:preferences-changed', desktopPreferences);
   return desktopPreferences;
 }
@@ -52,7 +52,7 @@ function flushWindow(window) {
 function requestQuit() {
   if(Manager.isRunning()){dialog.showMessageBox(mainWindow,{type:'info',message:'协作管理操作尚未完成，请等待后再退出。'});return Promise.resolve(false);}
   if (quitPending) return quitPending;
-  quitPending = Promise.all([mainWindow,widgetWindow].filter(Boolean).map(flushWindow)).then(() => { quitting = true; app.quit(); });
+  quitPending = Promise.all([mainWindow,...(widgets?.windows()||[])].filter(Boolean).map(flushWindow)).then(() => { quitting = true; app.quit(); });
   return quitPending;
 }
 async function requestClose() {
@@ -83,6 +83,12 @@ function restoreMainWindow() {
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show(); mainWindow.focus();
 }
+function openWidgetTarget(target) {
+  if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  const send=()=>{restoreMainWindow();mainWindow?.webContents.send('widgets:target',target);};
+  if(mainWindow.webContents.isLoadingMainFrame())mainWindow.webContents.once('did-finish-load',send);
+  else send();
+}
 function hideToTray() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (!tray || tray.isDestroyed()) { mainWindow.minimize(); return; }
@@ -94,7 +100,9 @@ function createTray() {
   tray.setToolTip('创作流 Beta · 双击打开');
   trayMenu = Menu.buildFromTemplate([
     { id: 'open-main', label: '打开创作流', click: restoreMainWindow },
-    { id: 'open-widget', label: '打开桌面小组件', click: createWidgetWindow },
+    { id: 'open-widget', label: '显示／隐藏小组件', click: () => widgets?.toggle() },
+    { label:'管理小组件', click:()=>openWidgetTarget({view:'settings'}) },
+    { label:'将小组件移到此屏', click:()=>{try{widgets?.moveHere();widgets?.show();}catch(error){dialog.showErrorBox('移动小组件',error.message);}} },
     { id: 'open-manager', label: '协作管理器', click: ()=>openManager().catch(error=>dialog.showErrorBox('无法打开协作管理器',error.message)) },
     { id: 'hide-main', label: '最小化到托盘', click: hideToTray },
     { type: 'separator' },
@@ -132,39 +140,7 @@ function createWindow() {
   mainWindow.on('unmaximize',publishWindowState);
   mainWindow.on('minimize', () => mainWindow.webContents.send('window:flush-input'));
   mainWindow.on('close', event => { if (!quitting) { event.preventDefault(); void requestClose(); } });
-  mainWindow.on('closed', () => { mainWindow = null; if (widgetWindow && !widgetWindow.isDestroyed()) widgetWindow.close(); });
-}
-
-function createWidgetWindow() {
-  if (widgetWindow && !widgetWindow.isDestroyed()) {
-    widgetWindow.show();
-    widgetWindow.focus();
-    return;
-  }
-  widgetWindow = new BrowserWindow({
-    width: 620,
-    height: 460,
-    minWidth: 560,
-    minHeight: 410,
-    frame: false,
-    alwaysOnTop: desktopPreferences.widgetAlwaysOnTop,
-    transparent: true,
-    backgroundColor: '#00000000',
-    hasShadow: true,
-    title: '创作流小组件 · Beta',
-    icon: path.join(__dirname, 'assets', 'app.ico'),
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      additionalArguments: ['--creative-flow-session=' + sessionId],
-      contextIsolation: true,
-      nodeIntegration: false
-    }
-  });
-  widgetWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), { hash: '/widgets' });
-  widgetWindow.on('close', event => {
-    if (!quitting) { event.preventDefault(); widgetWindow.webContents.send('widget:close-requested'); }
-  });
-  widgetWindow.on('closed', () => { widgetWindow = null; });
+  mainWindow.on('closed', () => { mainWindow = null; });
 }
 
 ipcMain.on('window:minimize', () => { if (mainWindow) { mainWindow.setSkipTaskbar(false); mainWindow.minimize(); } });
@@ -181,10 +157,7 @@ ipcMain.on('window:toggle-maximize', () => {
 });
 ipcMain.on('window:close', () => mainWindow?.close());
 ipcMain.on('window:close-current', event => BrowserWindow.fromWebContents(event.sender)?.close());
-ipcMain.on('widget:open', () => createWidgetWindow());
-ipcMain.on('widget:close-confirmed', event => {
-  if (widgetWindow && event.sender === widgetWindow.webContents) widgetWindow.destroy();
-});
+ipcMain.on('widget:open',event=>{if(mainWindow?.webContents===event.sender)widgets?.show();});
 ipcMain.handle('file:select', async () => {
   const result = await dialog.showOpenDialog(mainWindow, { properties: ['openFile'] });
   if (result.canceled || !result.filePaths[0]) return null;
@@ -201,8 +174,8 @@ ipcMain.handle('file:open', async (_event, filePath) => {
   }
   return shell.openPath(target);
 });
-ipcMain.handle('backup:export', async (_event, content) => {
-  const result = await dialog.showSaveDialog(mainWindow, { defaultPath: `创作流备份-${new Date().toISOString().slice(0, 10)}.json`, filters: [{ name: 'JSON', extensions: ['json'] }] });
+ipcMain.handle('backup:export', async (_event, content,kind) => {
+  const result = await dialog.showSaveDialog(mainWindow, { defaultPath: `创作流${kind==='daily'?'个人日程':''}备份-${new Date().toISOString().slice(0, 10)}.json`, filters: [{ name: 'JSON', extensions: ['json'] }] });
   if (result.canceled || !result.filePath) return false;
   fs.writeFileSync(result.filePath, content, 'utf8');
   return true;
@@ -215,7 +188,7 @@ ipcMain.handle('backup:import', async () => {
 
 app.whenReady().then(() => {
   installCollaboration(app,(sender,frame)=>{
-    if(![mainWindow,widgetWindow].some(window=>window&&!window.isDestroyed()&&window.webContents===sender))return false;
+    if(mainWindow?.webContents!==sender&&!widgets?.owns(sender))return false;
     try {return frame===sender.mainFrame && path.resolve(fileURLToPath(frame.url.split('#')[0]))===path.resolve(__dirname,'..','dist','index.html');}catch{return false;}
   });
   desktopPreferences = readPreferences(app.getPath('userData'));
@@ -224,8 +197,12 @@ app.whenReady().then(() => {
     if(message.type==='open-client'){restoreMainWindow();mainWindow?.webContents.send('manager:open-client',message.host||'');}
     if(message.type==='preferences')setDesktopPreferences(message.patch||{});
   });managerBridge.ready.catch(()=>{});
+  widgets=require('./widget-windows.cjs').createWidgets({
+    sessionId, main:()=>mainWindow, openMain:openWidgetTarget, inheritedTop:desktopPreferences.widgetAlwaysOnTop
+  });
   createTray();
   createWindow();
+  widgets.restore();
   if(desktopPreferences.openManagerOnLaunch)mainWindow.once('ready-to-show',()=>openManager().catch(()=>{}));
   app.on('activate', () => {
     if (!mainWindow || mainWindow.isDestroyed()) createWindow();
@@ -236,6 +213,7 @@ app.whenReady().then(() => {
 app.on('before-quit', event => {
   if (!quitting) { event.preventDefault(); void requestQuit(); return; }
   if (tray && !tray.isDestroyed()) tray.destroy();
+  widgets?.dispose();
   managerBridge?.close();
 });
 

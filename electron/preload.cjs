@@ -1,3 +1,8 @@
+function subscribeWidget(channel,callback) {
+  const listener=(_event,value)=>callback(value);
+  ipcRenderer.on(channel,listener);
+  return ()=>ipcRenderer.removeListener(channel,listener);
+}
 const { contextBridge, ipcRenderer } = require('electron');
 let flushWork=null;
 ipcRenderer.on('window:flush-input', (_event, requestId) => {
@@ -57,6 +62,15 @@ contextBridge.exposeInMainWorld('creativeFlowWindow', {
   close: () => ipcRenderer.send('window:close'),
   closeCurrent: () => ipcRenderer.send('window:close-current'),
   openWidget: () => ipcRenderer.send('widget:open'),
+  widgets: {
+    get:()=>ipcRenderer.invoke('widgets:get'),
+    command:(name,payload)=>ipcRenderer.invoke('widgets:command',name,payload),
+    drag:(phase,payload)=>ipcRenderer.send('widgets:drag',phase,payload),
+    onState:callback=>subscribeWidget('widgets:state',callback),
+    onGuide:callback=>subscribeWidget('widgets:guide',callback),
+    onEffect:callback=>subscribeWidget('widgets:effect',callback),
+    onTarget:callback=>subscribeWidget('widgets:target',callback)
+  },
   confirmWidgetClose: () => ipcRenderer.send('widget:close-confirmed'),
   onWidgetCloseRequested: callback => {
     const listener = () => callback();
@@ -73,6 +87,6 @@ contextBridge.exposeInMainWorld('creativeFlowWindow', {
   selectFile: () => ipcRenderer.invoke('file:select'),
   openPath: filePath => ipcRenderer.invoke('file:open', filePath),
   toFileUrl: filePath => { const value = filePath.replace(/\\/g, '/'); return (value.startsWith('//') ? 'file:' : 'file:///') + value.split('/').map(part => encodeURIComponent(part).replace(/%3A/gi, ':')).join('/'); },
-  exportBackup: content => ipcRenderer.invoke('backup:export', content),
+  exportBackup: (content,kind) => ipcRenderer.invoke('backup:export', content,kind),
   importBackup: () => ipcRenderer.invoke('backup:import')
 });

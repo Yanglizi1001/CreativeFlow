@@ -4,7 +4,10 @@ import { APP_VERSION } from './version';
 import { countItems } from './data';
 import { AcrylicSelect, Button, ExplorerPanel, Icon, Mark, StatusTag, TypeIcon } from './ui';
 
-export function TitleBar({ query, setQuery, flow, onSpace, onProject, onTask, menuItems, onClose }) {
+import {read} from './Daily.jsx';
+import {scopeKey,sources,resolve} from './daily.mjs';
+import {can as visibleTo} from './collaboration/permissions';
+export function TitleBar({ onDaily,onReview,query, setQuery, flow, onSpace, onProject, onTask, menuItems, onClose }) {
   const api = window.creativeFlowWindow;
   const headerRef = useRef(null);
   const [maximized,setMaximized]=useState(false);
@@ -17,15 +20,32 @@ export function TitleBar({ query, setQuery, flow, onSpace, onProject, onTask, me
     document.addEventListener('keydown', escape);
     return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape); };
   }, [query, setQuery]);
-  const matches = query.trim() ? flow.db.projects.flatMap(project => [
-    ...(project.name.includes(query) ? [{project,label:project.name}] : []),
-    ...project.tasks.filter(task=>task.name.includes(query) || task.versions.some(v=>v.lists.some(l=>l.items.some(i=>i.text.includes(query))))).map(task=>({project,task,label:task.name}))
-  ]).slice(0,12) : [];
+  const matches=[];
+  if(query.trim()){
+    const has=s=>s?.toLowerCase().includes(query.trim().toLowerCase());
+    const space=scopeKey(flow.space),options=sources(flow,visibleTo);
+    const groups={'日程':[],'项目':[],'任务':[],'修改意见':[]};
+    if(space)for(const a of read(space).items){
+      const title=resolve(a,options).title;
+      if(has(title)||has(a.notes))groups.日程.push([title,a.date||'未定日期',()=>onDaily({space,id:a.id})]);
+    }
+    for(const p of flow.db.projects.filter(p=>visibleTo(flow,p,'view'))){
+      if(has(p.name))groups.项目.push([p.name,'项目',()=>onProject(p.id)]);
+      for(const t of p.tasks.filter(t=>visibleTo(flow,t,'view'))){
+        if(has(t.name))groups.任务.push([t.name,p.name,()=>onTask(p.id,t.id)]);
+        for(const v of t.versions.filter(v=>visibleTo(flow,v,'view'))){
+          const hit=v.lists.flatMap(l=>l.items).find(i=>has(i.text));
+          if(hit)groups.修改意见.push([hit.text,t.name+' · '+v.name,()=>t.type==='视频'?onReview(p.id,t.id,v.id):onTask(p.id,t.id)]);
+        }
+      }
+    }
+    for(const [label,rows] of Object.entries(groups))if(rows.length)matches.push(<section key={label}><strong>{label}</strong>{rows.slice(0,12).map(([title,sub,open],i)=><button key={i} onClick={()=>{open();setQuery('')}}><span>{title}<small>{sub}</small></span><Icon name="chevron"/></button>)}</section>);
+  }
   return <header ref={headerRef} className="titlebar">
     <div className="brand"><Mark /><PopupMenu className="brand-menu" label="应用菜单" icon={null} items={menuItems}>创作流<Icon name="down" size={12}/></PopupMenu><small className="beta-badge" title={APP_VERSION}>BETA</small></div>
     <Button className="space-switch" onClick={onSpace} title="切换空间 / 加入公司">{flow.space?.name||'我的项目'}<Icon name="down" size={12}/></Button>
-    <label className="global-search"><Icon name="search" /><input aria-label="全局搜索" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索项目、任务或修改意见…" /></label>
-    {query.trim() ? <div className="search-results">{matches.map(row=><button key={row.task?.id || row.project.id} onClick={()=>{row.task ? onTask(row.project.id,row.task.id) : onProject(row.project.id);setQuery('');}}><TypeIcon type={row.task?.type || row.project.type}/><span>{row.label}<small>{row.task ? row.project.name : '项目'}</small></span><Icon name="chevron"/></button>)}{!matches.length ? <p>没有匹配的项目、任务或修改意见</p> : null}<button onClick={()=>setQuery('')}>关闭搜索</button></div> : null}<div className="window-controls"><button title="最小化到任务栏" aria-label="最小化到任务栏" onClick={() => api?.minimize()}><WindowGlyph kind="minimize"/></button><button title={maximized?"还原":"最大化"} aria-label={maximized?"还原窗口":"最大化窗口"} onClick={() => api?.toggleMaximize()}><WindowGlyph kind={maximized?"restore":"maximize"}/></button><button className="close" title="关闭窗口" aria-label="关闭窗口" onClick={() => onClose?onClose():api?.close()}><WindowGlyph kind="close"/></button></div>
+    <label className="global-search"><Icon name="search" /><input aria-label="全局搜索" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索日程、项目、任务或修改意见…" /></label>
+    {query.trim() ? <div className="search-results">{matches}{!matches.length ? <p>没有匹配的项目、任务或修改意见</p> : null}<button onClick={()=>setQuery('')}>关闭搜索</button></div> : null}<div className="window-controls"><button title="最小化到任务栏" aria-label="最小化到任务栏" onClick={() => api?.minimize()}><WindowGlyph kind="minimize"/></button><button title={maximized?"还原":"最大化"} aria-label={maximized?"还原窗口":"最大化窗口"} onClick={() => api?.toggleMaximize()}><WindowGlyph kind={maximized?"restore":"maximize"}/></button><button className="close" title="关闭窗口" aria-label="关闭窗口" onClick={() => onClose?onClose():api?.close()}><WindowGlyph kind="close"/></button></div>
   </header>;
 }
 

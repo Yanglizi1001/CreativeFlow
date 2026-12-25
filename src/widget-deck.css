@@ -1,0 +1,167 @@
+:root:has(.widget-deck),body:has(.widget-deck),body:has(.widget-deck) #root {
+  background:transparent;
+  overflow:hidden;
+  width:100%;
+  height:100%;
+  margin:0;
+}
+
+.widget-deck {
+  position:fixed;
+  inset:0;
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  overflow:hidden;
+  container:widget-card / inline-size;
+  background:var(--surface);
+  color:var(--ink);
+  border:1px solid var(--line-strong);
+  border-radius:var(--radius);
+  opacity:0;
+  transform:translateX(100%);
+  transition:transform 160ms ease-in,opacity 160ms ease-in;
+}
+.widget-deck.left {transform:translateX(-100%)}
+.widget-deck.fade {transform:none}
+.widget-deck.visible {opacity:1;transform:none;transition:transform 200ms cubic-bezier(.2,.7,.25,1),opacity 180ms ease-out}
+.widget-deck.reduced {transition:none}
+@media(prefers-reduced-motion:reduce) {.widget-deck,.widget-deck.visible {transition:none}}
+
+.deck-bar,.deck-tabs {
+  flex:none;
+  display:flex;
+  align-items:center;
+  gap:4px;
+  padding:4px 8px;
+  background:var(--chrome);
+  border-bottom:1px solid var(--line);
+  user-select:none;
+}
+.deck-bar {height:42px;box-sizing:border-box;cursor:move;touch-action:none}
+.deck-bar strong,.deck-item>* {
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.deck-bar strong {margin-right:auto;font-size:13px;font-weight:600}
+.deck-bar .deck-open {flex:none;white-space:nowrap}
+.deck-icon,.deck-tabs button,.deck-menu button,.deck-item {
+  border:0;
+  border-radius:var(--radius);
+  background:transparent;
+  color:var(--ink);
+  font:inherit;
+  cursor:pointer;
+}
+.deck-icon {display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;color:var(--muted)}
+.deck-icon:hover,.deck-tabs button:hover,.deck-item:hover,.deck-menu button:hover {background:var(--hover)}
+.deck-tabs {min-width:0;overflow-x:auto;overflow-y:hidden;background:var(--surface)}
+.deck-tabs button {flex:none;min-height:28px;padding:3px 8px;white-space:nowrap;touch-action:pan-x}
+.deck-tabs button[aria-pressed=true] {background:var(--selected);color:var(--blue2)}
+.deck-tabs button:focus-visible {outline-offset:-2px}
+.deck-body {flex:1;min-width:0;min-height:0;overflow:auto;overflow-wrap:anywhere}
+.widget-deck .widget-root,.widget-deck .widget-surface {height:100%;min-width:0;min-height:0;background:transparent}
+.widget-deck .widget-surface {border:0;box-shadow:none;border-radius:0}
+.widget-deck .widget-toolbar {display:flex;flex-wrap:wrap;min-width:0;gap:6px;padding:6px 8px;font-size:12px}
+.widget-deck .widget-toolbar .segmented {flex:none}
+.widget-deck .widget-groups {min-width:0;min-height:0;overflow:auto;padding-inline:6px}
+.widget-deck :is(.widget-project-group,.widget-task-group,.widget-plan-task,.widget-feedback-row) {min-width:0}
+.widget-deck :is(.widget-group-title,.widget-task-title,.widget-plan-task,.widget-feedback-row) {
+  display:grid;
+  align-items:start;
+  gap:5px;
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.widget-deck .widget-group-title {grid-template-columns:15px minmax(0,1fr) auto}
+.widget-deck .widget-task-title {grid-template-columns:13px minmax(0,1fr) auto auto}
+.widget-deck .widget-plan-task {grid-template-columns:auto minmax(0,1fr) auto}
+.widget-deck .widget-feedback-row {grid-template-columns:auto 45px minmax(0,1fr)}
+.widget-deck :is(.widget-group-title,.widget-task-title,.widget-plan-task,.widget-feedback-row)>* {min-width:0}
+.widget-deck :is(.widget-group-title,.widget-task-title,.widget-plan-task) .status-tag {max-width:84px;white-space:normal}
+.widget-deck .widget-group-title>small {max-width:66px}
+.widget-deck .widget-plan-task>span,.widget-deck .widget-feedback-row>span {display:block;min-width:0}
+.widget-deck .deck-link {max-width:100%;border:0;padding:0;background:none;color:var(--blue2);font:inherit;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.widget-deck .widget-feedback-row time {white-space:normal;overflow-wrap:anywhere}
+.widget-deck .widget-opinion-text {overflow-wrap:anywhere}
+.widget-deck .widget-space-status {min-width:0;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}
+.widget-deck .widget-space-status>* {min-width:0;max-width:100%;white-space:normal}
+.deck-menu {
+  position:absolute;
+  right:8px;
+  top:42px;
+  z-index:5;
+  display:grid;
+  gap:2px;
+  box-sizing:border-box;
+  width:min(192px,calc(100% - 16px));
+  max-height:calc(100% - 50px);
+  overflow:auto;
+  padding:5px;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  box-shadow:var(--shadow);
+}
+.deck-menu button {min-width:0;padding:5px 7px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.deck-menu button:disabled {opacity:.5;cursor:default}
+.deck-menu .deck-open-menu {display:none}
+.deck-today,.deck-rename {padding:6px 8px}
+.deck-today form,.deck-rename,.widget-settings-controls {display:flex;align-items:center;gap:6px}
+.deck-today :is(form,.deck-rename) .button,.deck-rename .button {flex:none}
+.deck-today input:not([type=checkbox]),.deck-rename input,.widget-settings :is(input[readonly],select),.deck-today-row select {
+  min-width:0;
+  max-width:100%;
+  box-sizing:border-box;
+  border:1px solid var(--line-strong);
+  border-radius:var(--radius);
+  padding:5px 7px;
+  background:var(--surface);
+  color:var(--ink);
+  font:inherit;
+}
+.deck-today input:not([type=checkbox]),.deck-rename input {flex:1}
+.deck-today-row {display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:5px;border-bottom:1px solid var(--line);padding:5px 2px}
+.deck-today-row.current {background:var(--soft);box-shadow:inset 2px 0 var(--blue)}
+.deck-today-row input {margin:0;accent-color:var(--blue)}
+.deck-item {min-width:0;text-align:left;padding:2px 5px}
+.deck-item>* {display:block}
+.deck-item small,.deck-empty {color:var(--muted)}
+.deck-today-row select {font-size:12px;padding-inline:3px}
+.deck-today-row select.active {color:var(--blue2)}
+.deck-guide,.deck-error {padding:4px 8px;overflow-wrap:anywhere;font-size:12px}
+.deck-guide {position:absolute;bottom:7px;left:8px;max-width:calc(100% - 32px);border-radius:var(--radius);background:var(--soft);color:var(--blue2);pointer-events:none;box-shadow:0 0 0 1px var(--blue)}
+.widget-deck:has(.deck-guide) {border-color:var(--blue)}
+.deck-error {color:#9d3030;background:#fff3f2}
+.deck-resize {position:absolute;bottom:1px;right:1px;width:16px;height:16px;border:0;background:linear-gradient(135deg,transparent 53%,var(--muted) 58%,transparent 65%,var(--muted) 72%,transparent 78%);cursor:nwse-resize;touch-action:none}
+.deck-resize.anchor-right {left:1px;right:auto;transform:scaleX(-1);cursor:nesw-resize}
+
+.widget-settings {container:widget-settings / inline-size;min-width:0}
+.widget-settings .setting-row {min-width:0;gap:12px}
+.widget-settings .widget-setting-description {display:block;min-width:0;overflow-wrap:anywhere}
+.widget-settings .widget-layout-settings {align-items:flex-start;flex-direction:column}
+.widget-settings-controls {flex-wrap:wrap;min-width:0;max-width:100%}
+.widget-settings-controls .button {min-width:0;max-width:100%;height:auto;min-height:32px;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.widget-key-setting .widget-settings-controls {flex:0 1 auto}
+.widget-settings input[readonly] {width:185px}
+.widget-settings select {flex:0 1 auto;min-width:70px;max-width:min(220px,55%);text-overflow:ellipsis}
+.widget-settings .desktop-switch {flex:none}
+.widget-settings-error {margin:8px 0 0;border-radius:var(--radius)}
+
+@container widget-card (max-width:305px) {
+  .deck-bar .deck-open {display:none}
+  .deck-menu .deck-open-menu {display:block}
+  .widget-deck .widget-task-title {grid-template-columns:13px minmax(0,1fr) auto}
+  .widget-deck .widget-task-title>.status-tag {grid-column:2;grid-row:2;justify-self:start}
+  .widget-deck .widget-task-title>small {grid-column:3;grid-row:1}
+}
+@container widget-settings (max-width:450px) {
+  .widget-key-setting,.widget-select-setting {flex-wrap:wrap}
+  .widget-key-setting .widget-settings-controls {flex-basis:100%}
+  .widget-key-setting .widget-settings-controls input {flex:1 1 165px}
+  .widget-settings select {max-width:100%}
+}
+

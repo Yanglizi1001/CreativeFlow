@@ -12,8 +12,12 @@ import { useCreativeFlow } from './useCreativeFlow';
 import { Breadcrumbs, Button, Icon, Modal } from './ui';
 import { NavRail, ProjectExplorer, TitleBar } from './shell';
 import { ProjectDetail, ProjectOverview, TaskWorkspace } from './projectViews';
-import { CalendarView, FeedbackCenter, TodayView } from './views';
+import {DailyBoard} from './DailyBoard';
+import { CalendarView, FeedbackCenter } from './views';
 import { SettingsView, WidgetPreview } from './miscViews';
+import { WidgetDeck } from './WidgetDeck';
+import { scopeKey } from './daily.mjs';
+const isWidgetHash=()=>/^#\/widgets(?:\/|$)/.test(window.location.hash);
 import { ReviewCenter, ReviewExplorer, ReviewWorkspace } from './reviewViews';
 import {SpaceDialog,UploadProjectDialog} from './collaboration/SpaceDialog';
 import {workspaceStore} from './collaboration/workspaceStore';
@@ -26,7 +30,8 @@ export default function App() {
   const reviewGuard=useRef(null);
   const setReviewGuard=useCallback(fn=>{reviewGuard.current=fn;},[]);
   const guard=(action,cancel)=>reviewGuard.current?reviewGuard.current(action,cancel):action();
-  const [view, setView] = useState('projects');
+  const [view, setView] = useState('today');
+  const [dailyHit,setDailyHit]=useState(null);
   const [projectLevel, setProjectLevel] = useState('overview');
   const [reviewLevel, setReviewLevel] = useState('center');
   const [reviewScope, setReviewScope] = useState('all');
@@ -54,8 +59,8 @@ export default function App() {
   const [managerHost,setManagerHost]=useState('');
   useEffect(()=>window.creativeFlowWindow?.onManagerOpenClient?.(host=>{guard(async()=>{try{setWelcome(false);const connections=await workspaceStore.list();const connection=host&&connections.find(c=>c.host===host);if(connection)await switchSpace(connection);else{setManagerHost(host||'');setSpaceDialog(true);}}catch(error){setToast({message:error.message,type:'error'});}});}),[]);
   const [accessProfile,setAccessProfile]=useState(null);
-  const [welcome,setWelcome]=useState(()=>Boolean(window.creativeFlowWindow?.employeeAccess)&&!personalDataExisted&&!localStorage.getItem('creative-flow-welcome-v1')&&window.location.hash!=='#/widgets');
-  useEffect(()=>{const api=window.creativeFlowWindow?.employeeAccess;if(!api||window.location.hash==='#/widgets')return;const read=()=>api.pending().then(value=>{if(value){setAccessProfile(value);setWelcome(false);setSpaceDialog(true);}}).catch(error=>setToast({message:error.message,type:'error'}));read();return api.onFile(read);},[]);
+  const [welcome,setWelcome]=useState(()=>Boolean(window.creativeFlowWindow?.employeeAccess)&&!personalDataExisted&&!localStorage.getItem('creative-flow-welcome-v1')&&!isWidgetHash());
+  useEffect(()=>{const api=window.creativeFlowWindow?.employeeAccess;if(!api||isWidgetHash())return;const read=()=>api.pending().then(value=>{if(value){setAccessProfile(value);setWelcome(false);setSpaceDialog(true);}}).catch(error=>setToast({message:error.message,type:'error'}));read();return api.onFile(read);},[]);
   const [uploadDialog,setUploadDialog]=useState(false);
   const [permissionVersion,setPermissionVersion]=useState(null);
   const [membersDialog,setMembersDialog]=useState(false);
@@ -66,7 +71,7 @@ export default function App() {
   useEffect(()=>{if(!switchLock)return;const block=event=>{event.preventDefault();event.stopImmediatePropagation();};document.addEventListener('keydown',block,true);return()=>document.removeEventListener('keydown',block,true);},[switchLock]);
   const [createdTarget,setCreatedTarget]=useState(null);
   const [toast, setToast] = useState(null);
-  const [widgets, setWidgets] = useState(window.location.hash === '#/widgets');
+  const [widgets, setWidgets] = useState(isWidgetHash());
   const notify = (message, type = 'ok', action) => { setToast({message:String(message?.message||message).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,''),type,action}); };
   useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(null),toast.action?9000:3000);return()=>clearTimeout(timer);},[toast]);
   const travel=direction=>guard(async()=>{const label=await flow[direction]();if(label){notify((direction==='undo'?'已撤销：':'已重做：')+label);}});
@@ -81,10 +86,10 @@ export default function App() {
     });
     const done=api.onSwitchFinished(()=>setSwitchLock(false));return()=>{off();done();};
   },[spaceDialog,flow.flush]);
-  useEffect(()=>{setQuery('');setReturnStack([]);setRightPanel(false);setProjectLevel('overview');setReviewLevel('center');setReviewScope('all');setView('projects');setPermissionVersion(null);setMembersDialog(false);setSyncDialog(false);setLifecycleDialog(false);},[flow.space?.id]);
+  useEffect(()=>{setQuery('');setReturnStack([]);setRightPanel(false);setProjectLevel('overview');setReviewLevel('center');setReviewScope('all');setView('today');setPermissionVersion(null);setMembersDialog(false);setSyncDialog(false);setLifecycleDialog(false);},[flow.space?.id]);
   const switchSpace=connection=>guard(async()=>{
     if(creation||versionDialog||uploadDialog){notify('请先完成或关闭当前编辑窗口','error');return;}
-    try {await workspaceStore.switchSpace(connection);setSpaceDialog(false);setQuery('');setReturnStack([]);setRightPanel(false);setProjectLevel('overview');setReviewLevel('center');setReviewScope('all');setView('projects');}
+    try {await workspaceStore.switchSpace(connection);setSpaceDialog(false);setQuery('');setReturnStack([]);setRightPanel(false);setProjectLevel('overview');setReviewLevel('center');setReviewScope('all');setView('today');}
     catch(error){notify(error.message,'error');}
   });
   useEffect(()=>{
@@ -95,7 +100,7 @@ export default function App() {
     if(view==='review'&&reviewLevel==='workspace'&&(!project||!task)){setReviewLevel('center');if(!project)setReviewScope('all');}
   },[flow.db.projects]);
   useEffect(() => {
-    const syncHash = () => setWidgets(window.location.hash === '#/widgets');
+    const syncHash = () => setWidgets(isWidgetHash());
     window.addEventListener('hashchange', syncHash);
     return () => window.removeEventListener('hashchange', syncHash);
   }, []);
@@ -114,6 +119,36 @@ export default function App() {
     setView('review');
     setReviewLevel('workspace');
   });
+  const widgetTarget=React.useRef(null);
+  widgetTarget.current=target=>{
+    if(target.view==='settings'){
+      changeView('settings');
+      setTimeout(()=>document.getElementById('widget-settings')?.scrollIntoView(),100);
+      return;
+    }
+    if((flow.space?.id||'')!==target.spaceId||(flow.space?.memberId||'')!==target.memberId){
+      notify('工作区已切换，请从当前工作区重新打开事项','error');
+      return;
+    }
+    if(target.view==='projects'||target.view==='feedback')changeView(target.view);
+    if(target.view==='today')guard(()=>{
+      setReturnStack([]);setView('today');
+      if(target.itemId)setDailyHit({id:target.itemId,space:scopeKey(flow.space)});
+    });
+    const project=flow.db.projects.find(item=>item.id===target.projectId);
+    const task=project?.tasks.find(item=>item.id===target.taskId);
+    if(target.view==='project'&&project)openProject(project.id);
+    if(target.view==='task'&&task)openTask(project.id,task.id);
+    if(target.view==='review'&&task?.versions.some(version=>version.id===target.versionId))openReview(project.id,task.id,target.versionId);
+  };
+  useEffect(()=>{
+    if(!widgets)return window.creativeFlowWindow?.widgets?.onTarget(value=>widgetTarget.current(value));
+  },[widgets]);
+  useEffect(()=>{
+    if(widgets)return;
+    const value=flow.space?'space:'+JSON.stringify([flow.space.id,flow.space.memberId]):'personal';
+    window.creativeFlowWindow?.widgets?.command('scope',{value}).catch(error=>notify(error.message,'error'));
+  },[widgets,flow.space?.id,flow.space?.memberId]);
   const openDeleteVersion=(projectId=flow.active.project?.id,taskId=flow.active.task?.id,versionId=flow.active.version?.id)=>guard(()=>{
     const project=flow.db.projects.find(p=>p.id===projectId),task=project?.tasks.find(t=>t.id===taskId),version=task?.versions.find(v=>v.id===versionId);
     if(!version||!can(flow,version,'manage')){notify('需要此版本的可管理权限才能删除','error');return;}
@@ -176,22 +211,23 @@ export default function App() {
     ...((reviewLevel==='workspace'?flow.active.project:flow.db.projects.find(p=>p.id===reviewScope)) ? [{label:(reviewLevel==='workspace'?flow.active.project:flow.db.projects.find(p=>p.id===reviewScope)).name,current:reviewLevel==='center',onClick:reviewLevel==='workspace'?()=>openReviewCenter(flow.active.project.id):undefined}] : []),
     ...(reviewLevel==='workspace' && flow.active.task ? [{label:flow.active.task.name,current:true}] : [])
   ] : [{label:({today:'今日',calendar:'日历',feedback:'修改意见',settings:'设置'})[view],current:true}];
-  if (widgets) return <ColorProvider flow={flow}><WidgetPreview flow={flow} onTravel={travel} onGuardChange={setReviewGuard} onSync={()=>guard(()=>setSyncDialog(true))}/>{syncDialog&&flow.space?<SyncDialog flow={flow} onClose={()=>setSyncDialog(false)}/>:null}{switchLock?<div className="space-switch-lock" role="status">正在等待其他窗口确认切换空间…</div>:null}{toast?<div className={`toast ${toast.type}`} role="status">{toast.message}</div>:null}</ColorProvider>;
+  const widgetId=widgets?window.location.hash.split('/')[2]:null;
+  if (widgets) return <ColorProvider flow={flow}>{widgetId?<WidgetDeck id={widgetId} flow={flow} onTravel={travel} onGuardChange={setReviewGuard} onSync={()=>guard(()=>setSyncDialog(true))}/>:<WidgetPreview flow={flow} onTravel={travel} onGuardChange={setReviewGuard} onSync={()=>guard(()=>setSyncDialog(true))}/>}{syncDialog&&flow.space?<SyncDialog flow={flow} onClose={()=>setSyncDialog(false)}/>:null}{switchLock?<div className="space-switch-lock" role="status">正在等待其他窗口确认切换空间…</div>:null}{toast?<div className={`toast ${toast.type}`} role="status">{toast.message}</div>:null}</ColorProvider>;
   return <ColorProvider flow={flow}><div className="app">
-    <TitleBar query={query} setQuery={setQuery} flow={flow} onSpace={()=>guard(()=>setSpaceDialog(true))} onProject={openProject} onTask={openTask} menuItems={menuItems} onClose={()=>guard(()=>window.creativeFlowWindow?.close())} />
+    <TitleBar onDaily={hit=>guard(()=>{setReturnStack([]);setView('today');setDailyHit(hit)})} onReview={openReview} query={query} setQuery={setQuery} flow={flow} onSpace={()=>guard(()=>setSpaceDialog(true))} onProject={openProject} onTask={openTask} menuItems={menuItems} onClose={()=>guard(()=>window.creativeFlowWindow?.close())} />
     <NavRail view={view} setView={changeView} />
     <div className="app-content">
       {view === 'projects' ? <ProjectExplorer autoCollapseBelow={projectLevel==='task'?1220:0} flow={flow} query={query} onNewProject={openNewProject} onNewTask={() => openNewTask('',flow.active.project?.id)} onProject={openProject} onTask={openTask} /> : null}
       {view === 'review' ? <ReviewExplorer flow={flow} query={query} onOpen={openReview} onProject={openReviewCenter} /> : null}
       <section className="main-surface">
         <div className="workspace-path"><Breadcrumbs items={pathItems}/><HistoryButtons flow={flow} onTravel={travel}/><Button className="workspace-back" icon="left" aria-label="返回上一页" title={returnStack.length ? '返回来源页面' : canGoBack ? '返回上一级' : '暂无上一页'} disabled={!canGoBack} onClick={goBack}>返回</Button></div>
-        <div className="workspace-content" key={flow.space?.id||'personal'}>
+        <div className="workspace-content" key={JSON.stringify([flow.space?.id,flow.space?.memberId])}>
         {view === 'projects' && projectLevel === 'overview' ? <ProjectOverview flow={flow} onNewProject={openNewProject} onProjectDetail={() => enterProjectLevel('detail')} onTask={() => enterProjectLevel('task')} /> : null}
         {view === 'projects' && projectLevel === 'detail' ? <ProjectDetail flow={flow} onOverview={() => setProjectLevel('overview')} onTask={() => enterProjectLevel('task')} onNewTask={() => openNewTask('',flow.active.project?.id)} /> : null}
         {view === 'projects' && projectLevel === 'task' ? <TaskWorkspace onDeleteVersion={()=>openDeleteVersion()} flow={flow} rightPanel={rightPanel} setRightPanel={setRightPanel} openVersion={() => openVersion()} toast={notify} onOverview={() => setProjectLevel('overview')} onProjectDetail={() => setProjectLevel('detail')} onReview={() => openReview()} /> : null}
         {view === 'review' && reviewLevel === 'center' ? <ReviewCenter onDeleteVersion={openDeleteVersion} onVersionTrash={()=>guard(()=>setLifecycleDialog(true))} key={reviewScope} onAll={()=>setReviewScope('all')} scope={reviewScope} flow={flow} onOpen={openReview} onAddVersion={openVersion} onNewTask={projectId=>openNewTask('',projectId,true)} onNewProject={()=>openNewProject()} createdTarget={createdTarget} /> : null}
         {view === 'review' && reviewLevel === 'workspace' ? <ReviewWorkspace onDeleteVersion={()=>openDeleteVersion()} onVersionTrash={()=>guard(()=>setLifecycleDialog(true))} flow={flow} onPermissions={()=>guard(()=>setPermissionVersion(flow.active.version))} onGuardChange={setReviewGuard} onAddVersion={()=>openVersion()} onNewTask={()=>openNewTask()} onNewProject={()=>openNewProject()} onBack={() => { setReviewScope('all'); setReviewLevel('center'); }} onProject={id => { setReviewScope(id); setReviewLevel('center'); }} toast={notify} /> : null}
-        {view === 'today' ? <TodayView flow={flow} onNewTask={()=>openNewTask(dateKey(),undefined,false)} onNewProject={openNewProject} onOpenTask={openTask} /> : null}
+        {view === 'today' ? <DailyBoard onProject={openProject} hit={dailyHit} clearHit={()=>setDailyHit(null)} flow={flow} onReview={openReview} onNewTask={day=>openNewTask(day,undefined,false)} onNewProject={openNewProject} onOpenTask={openTask} /> : null}
         {view === 'calendar' ? <CalendarView flow={flow} onNewProject={openNewProject} onNewTask={(date,projectId)=>openNewTask(date,projectId,false)} onOpenTask={openTask} onOpenProject={openProject} /> : null}
         {view === 'feedback' ? <FeedbackCenter flow={flow} onOpenTask={openTask} /> : null}
         {view === 'settings' ? <SettingsView flow={flow} toast={notify} onConnections={()=>guard(()=>setSpaceDialog(true))} /> : null}

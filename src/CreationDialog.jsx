@@ -31,9 +31,9 @@ export function CreationDialog({request,flow,onClose,onCreated}) {
   };
   return <Modal title={nested?'新建所属项目':isProject?'新建项目':request.video?'新增视频任务':'新增任务'} onClose={close} footer={<><Button disabled={busy} onClick={()=>nested?setNested(false):close()}>{nested?'返回任务':'取消'}</Button><Button disabled={busy} variant="primary" type="submit" form="creation-form">{busy?'正在创建…':'创建'}</Button></>}>
     <form id="creation-form" className="form-grid" onSubmit={submit}>
-      {nested?<><label className="span-2">项目名称<input autoFocus required value={nestedName} onChange={e=>setNestedName(e.target.value)}/></label><p className="form-hint span-2">创建后返回当前任务，已填写内容会保留。新项目创建后会独立保存。</p></>:<>
+      {nested?<><label className="span-2">项目名称<input required value={nestedName} onChange={e=>setNestedName(e.target.value)}/></label><p className="form-hint span-2">创建后返回当前任务，已填写内容会保留。新项目创建后会独立保存。</p></>:<>
         {!isProject?<div className="span-2 creation-project"><label>所属项目<AcrylicSelect value={form.projectId} label="所属项目" options={[{value:'',label:'请选择项目'},...flow.db.projects.map(p=>({value:p.id,label:p.name}))]} onChange={value=>set('projectId',value)}/></label><Button icon="plus" onClick={()=>setNested(true)}>新建项目</Button></div>:null}
-        <label className="span-2">{isProject?'项目名称':'任务名称'}<input autoFocus required value={form.name} onChange={e=>set('name',e.target.value)} placeholder={isProject?'例如：新品宣传片':'例如：30 秒主宣传片'}/></label>
+        <label className="span-2">{isProject?'项目名称':'任务名称'}<input required value={form.name} onChange={e=>set('name',e.target.value)} placeholder={isProject?'例如：新品宣传片':'例如：30 秒主宣传片'}/></label>
         {isProject?<label className="span-2">首个任务<input value={form.taskName} onChange={e=>set('taskName',e.target.value)} placeholder="例如：30 秒主宣传片"/></label>:null}
         <label className="span-2">类型<AcrylicSelect value={form.type} label="任务类型" options={options(['视频','图片','PPT'],'projectTypes')} creatable createLabel="输入新类型…" onCreate={value=>{flow.addCustomOption('projectTypes',value);set('type',value);}} onChange={value=>{set('type',value);if(value!=='视频')set('file',null);}}/></label>
         <label>开始日期<input type="date" value={form.start} max={form.due||undefined} onChange={e=>set('start',e.target.value)}/></label><label>截止日期<input type="date" value={form.due} min={form.start||undefined} onChange={e=>set('due',e.target.value)}/></label>
@@ -52,7 +52,7 @@ export function VersionDialog({request,flow,onClose,onCreated}) {
   };
   return <Modal title="新增版本" onClose={close} footer={<><Button disabled={busy} onClick={close}>取消</Button><Button disabled={busy||!task} variant="primary" type="submit" form="version-form">{busy?'正在创建…':'创建版本'}</Button></>}><form id="version-form" className="form-grid" onSubmit={submit}>
     <div className="span-2 creation-context"><small>所属任务</small><strong>{project?.name} / {task?.name || '任务已删除'}</strong></div>
-    <label className="span-2">版本名称<input autoFocus required value={name} onChange={e=>setName(e.target.value)} maxLength={60}/></label>
+    <label className="span-2">版本名称<input required value={name} onChange={e=>setName(e.target.value)} maxLength={60}/></label>
     <div className="span-2"><span className="field-label">新版本视频（可选）</span>{flow.space?<p className="form-hint">创建后，在审阅页点击“发布协作视频”，视频将保存到公司主机。</p>:<FileChoice file={file} onChange={setFile}/>}</div>
     <label className="span-2 inherit-choice"><Check checked={inherit} onChange={e=>setInherit(e.target.checked)} label="继承未完成意见"/>继承未完成意见</label>
     {inherit?<label className="span-2">继承来源<AcrylicSelect label="继承来源版本" value={source} options={(task?.versions||[]).map(v=>({value:v.id,label:v.name}))} onChange={setSource}/></label>:null}
