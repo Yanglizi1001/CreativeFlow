@@ -19,27 +19,55 @@ const baseProjectStatuses = ['计划中', '进行中', '已暂停', '已完成']
 const baseProjectTypes = ['视频', '图片', 'PPT'];
 const taggedOptions = (defaults, custom = [], kind = 'stage') => [...new Set([...defaults, ...custom])].map(value => ({ value, label: value, tag: true, kind }));
 
-export function ProjectOverview({ flow, onNewProject, onProjectDetail, onTask }) {
+export function ProjectOverview({ flow, onNewProject, onProjectDetail, onTask, onReview }) {
   const [filter, setFilter] = useViewState('ProjectOverview-filter', '全部项目');
-  const projects = flow.db.projects.filter(project => filter === '全部项目' || project.status === filter);
+  const [expanded, setExpanded] = useViewState('ProjectOverview-expanded', '');
+  const [type, setType] = useViewState('ProjectOverview-type', 'all');
+  const [stage, setStage] = useViewState('ProjectOverview-stage', 'all');
+  const currentStage = project => project.tasks.find(task => task.status !== '已交付')?.status || project.tasks[0]?.status || '前期策划';
+  const projects = flow.db.projects.filter(project =>
+    (filter==='全部项目'||project.status===filter)&&(type==='all'||project.type===type)&&(stage==='all'||currentStage(project)===stage)
+  );
   return <main className="level-page project-overview">
     
     <div className="level-heading"><h1>所有项目</h1><Button variant="primary" icon="plus" onClick={onNewProject}>新建项目</Button></div>
-    <div className="filter-tabs">{[...new Set(['全部项目', '进行中', '计划中', '已暂停', '已完成', ...(flow.db.preferences?.customOptions?.projectStatuses || [])])].map(value => <button key={value} className={filter === value ? 'active' : ''} onClick={() => setFilter(value)}>{value}</button>)}</div>
-    <section className="project-table">
-      <div className="project-table-head"><span>项目名称</span><span>类型</span><span>截止日期</span><span>进度</span><span>项目状态</span><span>当前阶段</span><span>任务</span><span /></div>
+    <div className="project-overview-filters">
+      <div className="filter-tabs">{[...new Set(['全部项目', '进行中', '计划中', '已暂停', '已完成', ...(flow.db.preferences?.customOptions?.projectStatuses || [])])].map(value => <button key={value} aria-pressed={filter===value} className={filter === value ? 'active' : ''} onClick={() => setFilter(value)}>{value}</button>)}</div>
+      <AcrylicSelect label="筛选项目类型" value={type} options={[{value:'all',label:'全部类型'},...taggedOptions(baseProjectTypes,flow.db.projects.map(project=>project.type),'type')]} onChange={setType}/>
+      <AcrylicSelect label="筛选制作阶段" value={stage} options={[{value:'all',label:'全部阶段'},...taggedOptions(baseStages,flow.db.projects.map(currentStage),'stage')]} onChange={setStage}/>
+    </div>
+    <section className="project-table project-delivery-table" aria-label="项目与交付">
+      <div className="delivery-row delivery-head"><span>项目名称</span><span>当前阶段</span><span>任务进度</span><span>交付日期</span><span>待处理意见</span><span>状态 / 类型</span></div>
       {projects.map(project => {
         const progress = countItems(project);
-        const expanded = flow.active.project?.id === project.id;
-        const currentStage = project.tasks.find(task => task.status !== '已交付')?.status || project.tasks[0]?.status || '前期策划';
+        const isOpen=expanded===project.id;
+        const done=project.tasks.filter(task=>task.status==='已交付').length;
         return <React.Fragment key={project.id}>
-          <button className={`project-main-row ${expanded ? 'expanded' : ''}`} onClick={() => { flow.chooseProject(project.id); onProjectDetail(); }}>
-            <span className="project-name-cell"><i style={{ background: project.color }} /><Icon name="folder" /><strong>{project.name}</strong></span><span><StatusTag value={project.type} kind="type" compact /></span><time>{project.due || '未设置'}</time><span>{progress.done}/{progress.total}</span><span><StatusTag value={project.status} kind="project" /></span><span><StatusTag value={currentStage} /></span><span>{project.tasks.length}</span><Icon name="chevron" />
-          </button>
-          {expanded ? <div className="overview-task-preview">{project.tasks.map(task => { const taskProgress = countItems(task); return <button key={task.id} onClick={() => { flow.chooseTask(task.id); onTask(); }}><span className="task-indent"><TypeIcon type={task.type} /><strong>{task.name}</strong></span><span><StatusTag value={task.type} kind="type" compact /></span><time>{task.due || '未设置'}</time><span>{taskProgress.done}/{taskProgress.total}</span><StatusTag value={project.status} kind="project" compact /><StatusTag value={task.status} compact /><span>—</span><Icon name="chevron" /></button>; })}</div> : null}
+          <div className={`delivery-row ${isOpen?'expanded':''}`}>
+            <div className="delivery-name">
+              <button type="button" className="delivery-toggle" aria-expanded={isOpen} aria-label={(isOpen?'收起':'展开')+project.name+'任务'} onClick={()=>setExpanded(isOpen?'':project.id)}><Icon name={isOpen?'down':'right'} size={15}/></button>
+              <button type="button" className="delivery-title" onClick={()=>{flow.chooseProject(project.id);onProjectDetail();}}><Icon name="folder" size={18}/><strong>{project.name}</strong></button>
+            </div>
+            <span><StatusTag value={currentStage(project)} compact/></span>
+            <span className="delivery-progress">{done} / {project.tasks.length}<progress aria-label="交付任务进度" max={Math.max(1,project.tasks.length)} value={done}/></span>
+            <time>{project.due || '未设置'}</time><span>{progress.total-progress.done} 条</span>
+            <div className="delivery-tags"><StatusTag value={project.status} kind="project" compact/><StatusTag value={project.type} kind="type" compact/></div>
+          </div>
+          {isOpen&&<div className="delivery-task-list">{project.tasks.length?project.tasks.map(task=>{
+            const taskProgress=countItems(task);
+            const latest=task.versions.at(-1);
+            const openTask=()=>{flow.selectPath({projectId:project.id,taskId:task.id,versionId:latest?.id});onTask();};
+            return <div key={task.id} className="delivery-row delivery-task">
+              <button type="button" className="delivery-title" onClick={openTask}><TypeIcon type={task.type}/><strong>{task.name}</strong>{latest&&<small>{latest.name}</small>}</button>
+              <span><StatusTag value={task.status} compact/></span><span className="delivery-progress">—</span>
+              <time>{task.due || '未设置'}</time><span>{taskProgress.total-taskProgress.done} 条</span>
+              <Button onClick={task.type==='视频'&&latest?()=>onReview(project.id,task.id,latest.id):openTask}>{task.type==='视频'&&latest?'进入审阅':'查看任务'}</Button>
+            </div>;
+          }):<div className="inline-empty">该项目暂时没有任务</div>}</div>}
         </React.Fragment>;
       })}
     </section>
+    {flow.db.projects.length>0&&!projects.length&&<div className="inline-empty">没有符合条件的项目 <Button onClick={()=>{setFilter('全部项目');setType('all');setStage('all');}}>清除筛选</Button></div>}
     {!flow.db.projects.length ? <section className="empty-state"><Icon name="folder" size={32} /><h2>开始第一个创意项目</h2><p>建立项目后，可以添加任务、版本和修改意见。</p><Button variant="primary" icon="plus" onClick={onNewProject}>新建项目</Button></section> : null}<div className="table-count">共 {projects.length} 个项目</div>
   </main>;
 }

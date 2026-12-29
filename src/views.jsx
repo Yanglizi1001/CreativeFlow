@@ -69,13 +69,19 @@ export function TodayView({flow,plan,day,locate,onOpenTask,onReview,onNewProject
       })}</tbody></table><p>共 {rows.length} 项交付　·　已安排 {count} 项　·　未安排 {rows.length-count} 项</p></main>
 }
 
-export function CalendarView({ flow, onNewProject, onNewTask, onOpenTask }) {
+export function CalendarView({ flow, onNewProject, onNewTask, onOpenTask, monthRequest, clearMonthRequest }) {
   const plan=useDaily(flow);
   const [personal,togglePersonal]=useViewState('daily-calendar-personal',true);
   const [periods,togglePeriods]=useViewState('daily-calendar-periods',true);
   const [deadlines,toggleDeadlines]=useViewState('daily-calendar-deadlines',true);
   const [mode, setMode] = useViewState('CalendarView-mode', 'month');
-  const [selectedDate, setSelectedDate] = useState(() => sessionStorage.getItem('calendar-date') || dateKey());
+  const [selectedDate, setSelectedDate] = useState(() => monthRequest || sessionStorage.getItem('calendar-date') || dateKey());
+  useEffect(()=>{
+    if(!monthRequest)return;
+    setMode('month');
+    togglePersonal(true);
+    clearMonthRequest();
+  },[monthRequest]);
   const [drawer, setDrawer] = useState(null);
   useEscape(() => setDrawer(null), Boolean(drawer)&&!plan.draft);
   const tasks = useMemo(() => flow.db.projects.flatMap(project => project.tasks.flatMap(task => {

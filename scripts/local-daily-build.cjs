@@ -5,16 +5,17 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const root=path.resolve(__dirname,'..'),project=path.resolve(root,'../..');
 const {directory:base,files,read}=require('./daily-offline/base.cjs');
 const {version}=require('../package.json');
-const folder=process.argv[2],qa=process.argv[3]==='qa';
+const folder=process.argv[2],qa=process.argv[3]==='qa',staging=process.argv[3]==='staging';
 if(!/^\d{8}-\d{2}$/.test(folder)||!/^\d+\.\d+\.\d+-(?:local\.\d+|beta(?:\.\d+)?)$/.test(version))throw Error('Expected YYYYMMDD-NN and a local or beta version');
-const target=qa?path.join(project,'90_临时工作',folder+'-桌面验证'):path.join(project,'02_构建与预览',version,folder,'Windows');
-if(!qa&&fs.existsSync(target))throw Error('Archive exists');
+const temporary=qa||staging;
+const target=temporary?path.join(project,'90_临时工作',folder+(qa?'-桌面验证':'-界面复检')):path.join(project,'02_构建与预览',version,folder,'Windows');
+if(!temporary&&fs.existsSync(target))throw Error('Archive exists');
 const work=path.join(project,'90_临时工作',folder.slice(0,8)+'-日程开发');
 fs.mkdirSync(work,{recursive:true});
 const app=fs.mkdtempSync(path.join(work,'stage-'));
 fs.mkdirSync(app,{recursive:true});
 const copy=(source,dest)=>fs.cpSync(source,dest,{recursive:true});
-if(!qa||!fs.existsSync(path.join(target,'创作流.exe'))){
+if(!temporary||!fs.existsSync(path.join(target,'创作流.exe'))){
   for(const file of fs.readdirSync(base)){
     if(file==='resources'||file.startsWith('Uninstall')||file==='uninstallerIcon.ico')continue;
     copy(path.join(base,file),path.join(target,file));

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Icon } from './ui';
 
@@ -6,8 +6,20 @@ export function PopupMenu({label,icon='more',children,items,className=''}) {
   const [open,setOpen]=useState(false),[position,setPosition]=useState({});
   const trigger=useRef(),menu=useRef();
   const close=(focus=false)=>{setOpen(false);if(focus)trigger.current?.focus();};
-  useEffect(()=>{if(!open)return;
-    const place=()=>{const rect=trigger.current.getBoundingClientRect();const width=Math.min(310,window.innerWidth-24);setPosition({left:Math.min(Math.max(12,rect.left),window.innerWidth-width-12),top:rect.bottom+6,width,maxHeight:Math.max(120,window.innerHeight-rect.bottom-18)});};place();
+  useLayoutEffect(()=>{if(!open)return;
+    const place=()=>{
+      const rect=trigger.current.getBoundingClientRect();
+      const width=Math.min(280,window.innerWidth-24);
+      const below=Math.max(0,window.innerHeight-rect.bottom-18);
+      const above=Math.max(0,rect.top-18);
+      const height=menu.current.scrollHeight+2;
+      const flip=below<height&&above>below;
+      setPosition({
+        left:Math.min(Math.max(12,rect.right-width),window.innerWidth-width-12),
+        top:flip?rect.top-6-Math.min(above,height):rect.bottom+6,
+        width,maxHeight:flip?above:below
+      });
+    };place();
     const outside=e=>{if(!menu.current?.contains(e.target)&&!trigger.current?.contains(e.target))close();};
     const escape=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(true);}};
     document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape,true);window.addEventListener('resize',place);

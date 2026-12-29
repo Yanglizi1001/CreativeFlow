@@ -8,11 +8,11 @@
 
 面向视频创作者的 Windows 桌面软件，帮助你理清交付任务、审阅视频、跟进反馈与安排创作计划。
 
-[![版本](https://img.shields.io/badge/version-0.7.1%20beta-3878CF)](https://github.com/Yanglizi1001/CreativeFlow/releases/tag/0.7.1-beta)
+[![版本](https://img.shields.io/badge/version-0.8.0%20beta-3878CF)](https://github.com/Yanglizi1001/CreativeFlow/releases/tag/0.8.0-beta)
 [![Windows](https://img.shields.io/badge/Windows-x64-667085)](#下载安装)
 [![本地工作](https://img.shields.io/badge/工作数据-本地保存-57836A)](#数据与备份)
 
-**[下载安装版](https://github.com/Yanglizi1001/CreativeFlow/releases/download/0.7.1-beta/CreativeFlow-Setup-0.7.1-beta-win-x64.exe)** · [下载免安装版](https://github.com/Yanglizi1001/CreativeFlow/releases/download/0.7.1-beta/CreativeFlow-Portable-0.7.1-beta-win-x64.exe) · [全部下载](https://github.com/Yanglizi1001/CreativeFlow/releases/tag/0.7.1-beta) · [反馈问题](https://github.com/Yanglizi1001/CreativeFlow/issues)
+**[下载安装版](https://github.com/Yanglizi1001/CreativeFlow/releases/download/0.8.0-beta/CreativeFlow-Setup-0.8.0-beta-win-x64.exe)** · [下载桌面预览](https://github.com/Yanglizi1001/CreativeFlow/releases/download/0.8.0-beta/CreativeFlow-Preview-0.8.0-beta-win-x64.zip) · [发布页](https://github.com/Yanglizi1001/CreativeFlow/releases/tag/0.8.0-beta) · [反馈问题](https://github.com/Yanglizi1001/CreativeFlow/issues)
 
 </div>
 
@@ -20,7 +20,7 @@
 
 以本地项目管理和视频审阅为核心，兼顾图片、PPT、脚本等交付。打开软件选择「先使用本地项目」，关联自己的素材即可开始；需要团队配合时，可以进一步使用公司局域网协作。
 
-**0.8.0 Beta 测试版**加入「今日」工作台，可安排个人事项、跟进项目交付并管理待处理提醒。审阅时可以缩窄右侧意见栏，连续添加的意见会即时进入列表。现有公开安装下载为 0.7.1 Beta。 [版本更新说明](CHANGELOG.md#080-beta--windows-测试版)
+**0.8.0 Beta** 增加「今日」工作台、周看板和历史未完成事项批量改期。项目与审阅目录统一从顶部打开，审阅可切换专注模式，连续添加的意见会即时进入列表。[本次更新说明](docs/releases/0.8.0-beta.md)
 
 > 本页复用仓库中已有的示例界面图片。项目、素材、意见及协作成员均为演示内容，不包含真实公司资料。
 
@@ -173,22 +173,21 @@
 
 ## 下载安装
 
-当前版本为 **0.7.1 beta · Windows x64**，本次更新批次为 **2026-11-21-integrated-manager**，已在 Windows 11 验证。个人使用下载桌面软件即可；团队需要时再部署协作主机。
+当前预发布版本为 **0.8.0 beta · Windows x64**，桌面构建为 **20261229-01**，已在 Windows 11 验证。
 
 | 桌面软件 | 使用方式 |
 | --- | --- |
-| [安装版](https://github.com/Yanglizi1001/CreativeFlow/releases/download/0.7.1-beta/CreativeFlow-Setup-0.7.1-beta-win-x64.exe) | 按提示安装，适合日常使用 |
-| [免安装版](https://github.com/Yanglizi1001/CreativeFlow/releases/download/0.7.1-beta/CreativeFlow-Portable-0.7.1-beta-win-x64.exe) | 放在固定文件夹中运行 |
+| [Windows 安装版](https://github.com/Yanglizi1001/CreativeFlow/releases/download/0.8.0-beta/CreativeFlow-Setup-0.8.0-beta-win-x64.exe) | 在标准向导中选择安装位置，安装后显示为「创作流CreativeFlow」 |
+| [Windows 桌面预览](https://github.com/Yanglizi1001/CreativeFlow/releases/download/0.8.0-beta/CreativeFlow-Preview-0.8.0-beta-win-x64.zip) | 完整解压后运行「创作流.exe」 |
 
-更新前，从系统托盘完全退出旧程序和小组件，建议先导出本地备份。已有项目继续保留。视频能否播放与素材编码有关，无法在应用内播放时可使用系统播放器打开。
+更新前请从系统托盘退出旧程序和小组件。已安装的 0.8.0-beta 可在原位置覆盖更新。若要更换目录，先卸载并勾选保留本地资料，再安装到新位置。
+
+标准卸载向导默认保留本地资料。取消勾选并确认后，将清理本机应用资料、设置和缓存。独立导出的备份、素材原件和公司服务器资料可继续使用。[更新说明与 SHA-256](docs/releases/0.8.0-beta.md)
 
 <details>
-<summary><b>团队部署与完整下载</b></summary>
+<summary><b>已有公司空间与历史版本</b></summary>
 
-- [完整包](https://github.com/Yanglizi1001/CreativeFlow/releases/download/0.7.1-beta/CreativeFlow-Full-0.7.1-beta-win-x64.zip)：创作流安装版与免安装版，均含内置管理窗口、主机运行资源，附带统一使用说明与验证记录。
-- [SHA256SUMS.txt](https://github.com/Yanglizi1001/CreativeFlow/releases/download/0.7.1-beta/SHA256SUMS.txt)：下载文件校验值。
-
-已有公司空间先更新服务器电脑上的创作流，打开内置管理器识别原主机；早期后台需要升级时执行「设置与维护 → 升级现有主机」，先自动备份并沿用原目录、证书、成员及数据。确认内置管理器正常后，只卸载旧独立管理器软件，不要卸载协作服务或重新建立空间。随后更新员工客户端，已有视频无需重新上传。
+已有公司空间请参考 [内置协作管理说明](docs/manuals/0.7.1-beta-内置协作管理使用说明.md)。当前发布验证覆盖本地桌面与隔离的安装卸载流程。历史版本和团队部署文件仍可在 [0.7.1 beta 发布页](https://github.com/Yanglizi1001/CreativeFlow/releases/tag/0.7.1-beta) 查看。
 
 </details>
 
@@ -197,7 +196,7 @@
 - [版本管理与升级说明](docs/manuals/0.7.1-beta-版本管理更新说明.md)
 - [内置管理部署与使用说明](docs/manuals/0.7.1-beta-内置协作管理使用说明.md) · [PDF](docs/manuals/pdf/Unified-Guide.pdf)
 - [内置协作管理说明](docs/manuals/0.7.1-beta-内置协作管理使用说明.md) · [PDF](docs/manuals/pdf/Unified-Guide.pdf)
-- [0.7.1 beta 更新记录](docs/releases/0.7.1-beta.md) · [历史更新](CHANGELOG.md) · [验收范围](docs/releases/0.7.1-beta-validation.md)
+- [0.8.0 beta 更新记录](docs/releases/0.8.0-beta.md) · [历史更新](CHANGELOG.md) · [发布索引](docs/releases/README.md)
 
 <details>
 <summary><b>从源码运行与打包</b></summary>

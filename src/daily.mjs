@@ -80,6 +80,10 @@ export function bucket(a,today) {
   if (!a.date) return '未定日期';
   return a.date<today?'此前未完':'';
 }
+export function outstandingBefore(items,cutoff) {
+  return items.filter(item=>bucket(item,cutoff)==='此前未完')
+    .sort((a,b)=>b.date.localeCompare(a.date)||byTime(a,b));
+}
 export function sources(flow,can) {
   return flow.db.projects.filter(p=>can(flow,p,'view')).flatMap(p=>
     p.tasks.filter(t=>can(flow,t,'view')).map(t=>({
@@ -144,8 +148,8 @@ export function finishDay(items,decisions){
   });
 }
 export function inboxGroups(items,options,today,tomorrow,removed){
-  const groups={'到期跟进':[],'今日及逾期交付':[],'此前未完':[],'明天截止':[],'未定日期':[],'等待中':[]};
-  for(const a of items){const k=bucket(a,today);if(k)groups[k].push(a)}
+  const groups={'到期跟进':[],'今日及逾期交付':[],'明天截止':[],'未定日期':[],'等待中':[]};
+  for(const a of items){const k=bucket(a,today);if(groups[k])groups[k].push(a)}
   for(const t of reminders(options,tomorrow)){
     if(removed?.has(reminderId(t)))continue;
     if(items.some(a=>sameTask(a,t)&&a.state!=='done'&&a.date&&a.date<=t.due&&a.date>=today))continue;

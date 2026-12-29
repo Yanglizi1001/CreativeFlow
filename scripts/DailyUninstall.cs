@@ -130,7 +130,7 @@ internal static class DailyUninstall
         if (!usePayloadList) RemoveEmptyPackageParent(installation, "CreativeFlowDaily");
     }
 
-    private static List<string> ReadInstalledFiles(string root)
+    internal static List<string> ReadInstalledFiles(string root)
     {
         string manifest = Path.Combine(root, "files.txt");
         EnsureRegularPath(manifest);
@@ -150,10 +150,22 @@ internal static class DailyUninstall
 
     private static void RemoveInstalledPackage(string root, List<string> files)
     {
-        var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string file in files)
-        {
             if (File.Exists(file)) DeleteEntry(file);
+        RemoveEmptyPayloadDirectories(root, files);
+        string wizard = Path.Combine(root, "Uninstall.exe");
+        if (File.Exists(wizard)) DeleteEntry(wizard);
+        foreach (string name in new[] { "Daily.exe", "files.txt", ".daily-package" })
+            DeleteEntry(Path.Combine(root, name));
+        if (Directory.GetFileSystemEntries(root).Length == 0) Directory.Delete(root);
+    }
+
+    internal static void RemoveEmptyPayloadDirectories(string root, IEnumerable<string> files)
+    {
+        var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string name in files)
+        {
+            string file = Path.Combine(root, name);
             for (string dir = Path.GetDirectoryName(file); !String.Equals(dir, root, StringComparison.OrdinalIgnoreCase);
                 dir = Path.GetDirectoryName(dir))
                 directories.Add(dir);
@@ -162,11 +174,6 @@ internal static class DailyUninstall
         sorted.Sort((left, right) => right.Length.CompareTo(left.Length));
         foreach (string directory in sorted)
             if (Directory.Exists(directory) && Directory.GetFileSystemEntries(directory).Length == 0) Directory.Delete(directory);
-        string wizard = Path.Combine(root, "Uninstall.exe");
-        if (File.Exists(wizard)) DeleteEntry(wizard);
-        foreach (string name in new[] { "Daily.exe", "files.txt", ".daily-package" })
-            DeleteEntry(Path.Combine(root, name));
-        if (Directory.GetFileSystemEntries(root).Length == 0) Directory.Delete(root);
     }
 
     private static void RemoveEmptyPackageParent(string root, string name)

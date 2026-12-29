@@ -10,13 +10,21 @@ $argsCommon=@('/nologo','/target:winexe','/platform:x64','/optimize+',"/win32ico
 $source="$PSScriptRoot\DailyPackage.cs"
 $commonSources=@($source,"$PSScriptRoot\DailyUninstall.cs","$PSScriptRoot\DailyInstallLocation.cs")
 $version=(Get-Content -Raw -LiteralPath "$PSScriptRoot\..\package.json" | ConvertFrom-Json).version
-if($version -notmatch '^(\d+\.\d+\.\d+)-local\.(\d+)$'){throw 'Expected a numbered local package version'}
-$buildVersion="$($Matches[1]).$($Matches[2])"
-$title="创作流 · 日程测试版 $($Matches[2])"
+if($version -match '^(\d+\.\d+\.\d+)-local\.(\d+)$'){
+    $buildVersion="$($Matches[1]).$($Matches[2])"
+    $title="创作流 · 日程测试版 $($Matches[2])"
+}elseif($version -match '^(\d+\.\d+\.\d+)-beta(?:\.(\d+))?$'){
+    $revision=if($Matches[2]){$Matches[2]}else{0}
+    $buildVersion="$($Matches[1]).$revision"
+    $title='创作流CreativeFlow'
+}else{
+    throw 'Expected a local or beta package version'
+}
 $metadata=Join-Path $dir 'DailyBuild.cs'
 @"
 using System.Reflection;
-[assembly:AssemblyTitle("创作流 · 日程测试版")]
+[assembly:AssemblyTitle("$title")]
+[assembly:AssemblyProduct("$title")]
 [assembly:AssemblyVersion("$buildVersion")]
 internal static class DailyBuild {
     internal const string Version = "$version";

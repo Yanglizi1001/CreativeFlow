@@ -1,6 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {blank,clashes,freeSlot,finishDay,inboxGroups,timeline,encode,decode,scopeKey,readRemovedReminders,changeRemovedReminder} from '../src/daily.mjs';
+import {blank,clashes,freeSlot,finishDay,inboxGroups,timeline,encode,decode,scopeKey,readRemovedReminders,changeRemovedReminder,outstandingBefore} from '../src/daily.mjs';
+
+test('跨年未完成事项按日和周分流，不重复出现在待处理栏',()=>{
+  const rows=[
+    {date:'2026-11-01',state:'active'},
+    {date:'2026-12-31',state:'open'},
+    {date:'2027-01-01',state:'open'},
+    {date:'2026-12-25',state:'waiting',follow:'2027-01-01'},
+    {date:'2026-12-12',state:'done'},
+    {date:'',state:'open'}
+  ];
+  assert.deepEqual(outstandingBefore(rows,'2027-01-01'),[rows[1],rows[0]]);
+  assert.deepEqual(outstandingBefore(rows,'2026-12-28'),[rows[0]]);
+  const groups=inboxGroups(rows,[],'2027-01-01','2027-01-02');
+  assert.deepEqual(Object.values(groups).flat(),[rows[3],rows[5]]);
+});
 const day='2026-12-15',next='2026-12-16';
 const item=(start='',end='',patch={})=>({...blank(day),title:'工作',start,end,...patch});
 test('recommend earliest continuous same-day opening after multiple conflicts',()=>{

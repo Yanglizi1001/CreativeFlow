@@ -1,6 +1,7 @@
 import React,{useState,useLayoutEffect,useRef} from 'react';
-import {shiftDate,parseDate} from './dates';
-import {Icon} from './ui';
+import {shiftDate,parseDate,weekBounds} from './dates';
+import {ScheduleNavigation, Unfinished, WeekBoard, scheduleDays} from './ScheduleViews';
+import {Button,Icon} from './ui';
 import {blank,rowInfo,states,priorities,setState,byTime,duration,reorder,validDate} from './daily.mjs';
 import {TodayView} from './views';
 import {useDaily,DailyEditor,Inbox,CloseDay,range} from './Daily.jsx';
@@ -11,6 +12,34 @@ export function DailyBoard(props) {
   const [tab,switchTab]=useState(()=>sessionStorage.getItem(key+'.tab')||localStorage.getItem(key+'.default')||'daily');
   const [selected,select]=useState(()=>sessionStorage.getItem(key+'.date')||'');
   const day=selected||today;
+  const [mode,setMode]=useState(()=>sessionStorage.getItem(key+'.mode')||'day');
+  const weekly=tab==='daily'&&mode==='week';
+  const [start,end]=weekBounds(day);
+  const days=scheduleDays(start,items);
+  const currentWeek=start<=today&&today<=end;
+  const [weekInbox,setWeekInbox]=useState(false);
+  const [showDone,setShowDone]=useState(false);
+  const [arrangement,setArrangement]=useState(null);
+  const [keepNotice,setKeepNotice]=useState(false);
+  const notice=arrangement?.before===undo?arrangement:null;
+  React.useEffect(()=>{
+    if(!notice||keepNotice)return;
+    const timer=setTimeout(()=>setArrangement(null),5000);
+    return ()=>clearTimeout(timer);
+  },[notice,keepNotice]);
+  function undoArrangement(){
+    if(undo&&save(undo))setArrangement(null);
+  }
+  function showArrangement(result){
+    setKeepNotice(false);
+    setArrangement(result);
+  }
+  function changeView(value){
+    sessionStorage.setItem(key+'.mode',value);
+    setMode(value);
+    setWeekInbox(false);
+    if(main.current)main.current.scrollTop=0;
+  }
   const [text,type]=useState(()=>sessionStorage.getItem(key+'.quick')||'');
   const [closing,closeDay]=useState(false);
   const [collapsed,collapse]=useState(()=>window.innerWidth<930);
@@ -29,7 +58,10 @@ export function DailyBoard(props) {
   useLayoutEffect(()=>{
     function dismiss(e){
       if(menu.current?.open && (e.key==='Escape'||(e.type==='pointerdown'&&!menu.current.contains(e.target)))) menu.current.open=false;
-      if(e.key==='Escape'&&!plan.draft&&!closing&&window.innerWidth<900)collapse(true);
+      if(e.key==='Escape'&&!plan.draft&&!closing){
+        setWeekInbox(false);
+        if(window.innerWidth<900)collapse(true);
+      }
     }
     document.addEventListener('pointerdown',dismiss);
     document.addEventListener('keydown',dismiss);
@@ -49,7 +81,7 @@ export function DailyBoard(props) {
   const time=now.toTimeString().slice(0,5);
   const visible=incomplete;
   const untimed=visible.filter(a=>!a.start);
-  const scrollKey=key+'.scroll';
+  const scrollKey=key+(weekly?'.weekScroll':'.scroll');
   function choose(value) {
     if(!validDate(value))return;
     sessionStorage.setItem(key+'.date',value===today?'':value);
@@ -61,6 +93,7 @@ export function DailyBoard(props) {
     if(el)el.scrollTop=Number(sessionStorage.getItem(scrollKey)||0);
   },[tab,day,scrollKey]);
   function locate(a){
+    changeView('day');
     switchTab('daily');sessionStorage.setItem(key+'.tab','daily');
     if(a.date)choose(a.date);
     else {collapse(false);showGroup(a.state==='waiting'?'等待中':'未定日期')}
@@ -95,7 +128,7 @@ export function DailyBoard(props) {
     const actionText=task&&!missing?(review?'打开审阅 ›':'打开任务 ›'):a.start?'编辑':'安排时间';
     const project=()=>{remember(a);props.onProject(a.projectId)};
     const priorityLabel=priority==='normal'?'普通':priority==='high'?'↑ 高':'↓ 低';
-    return <article key={a.id} className={'daily-row '+(current?'current ':'')+a.state}
+    return <article key={a.id} className={'daily-row '+(current?'current ':'')+a.state+(notice?.ids.has(a.id)?' arrangement-arrived':'')}
       draggable={!a.start&&a.state!=='done'} onDragStart={e=>e.dataTransfer.setData('application/x-cf-day',a.id)}
       onDragOver={e=>{if(!a.start)e.preventDefault()}}
       onDrop={e=>{e.preventDefault();const id=e.dataTransfer.getData('application/x-cf-day');if(id)save(reorder(items,id,a.id))}}>
@@ -136,7 +169,7 @@ export function DailyBoard(props) {
   return <div className="daily-shell" data-tab={tab}>
     <div className="daily-head">
       <div className="daily-context"><h1>今日</h1>
-      {<div className="daily-date">
+      {tab==='projects'&&<div className="daily-date">
         <button aria-label="前一天" onClick={()=>choose(shiftDate(day,'day',-1))}>‹</button>
         <input aria-label="工作日" type="date" value={day} onChange={e=>choose(e.target.value)}/>
         <span>{parseDate(day).toLocaleDateString('zh-CN',{weekday:'short'})}</span>
@@ -156,11 +189,29 @@ export function DailyBoard(props) {
     </div>
     {tab==='projects'?<TodayView {...props} plan={plan} day={day} locate={locate}/>:plan.error?<p role="alert">{plan.error}，未覆盖本地数据。</p>:
       <main className="daily-body" ref={main} onScroll={e=>sessionStorage.setItem(scrollKey,e.currentTarget.scrollTop)}>
-        <div className={'daily-grid'+(collapsed?' collapsed':'')}>
-          <section><form className="daily-quick" onSubmit={e=>{e.preventDefault();if(!composing.current&&text.trim()&&(target===day||confirm('保存到原工作日 '+target+'？'))&&put({...blank(target),title:text.trim()}))type('')}}>
+        <div className={'daily-grid'+((weekly?!weekInbox:collapsed)?' collapsed':'')+(weekly?' weekly':'')}>
+          <section>
+          <ScheduleNavigation day={day} today={today} days={days} weekly={weekly} choose={choose} changeView={changeView} onMonth={props.onMonth}/>
+          {notice&&<div className="arrangement-notice"
+            onPointerEnter={()=>setKeepNotice(true)} onPointerLeave={e=>setKeepNotice(e.currentTarget.contains(document.activeElement))}
+            onFocus={()=>setKeepNotice(true)} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setKeepNotice(e.currentTarget.matches(':hover'))}}>
+            <span role="status">已安排 {notice.ids.size} 项到 {notice.date===today?'今天':notice.date}</span>
+            {(weekly?notice.date<start||notice.date>end:notice.date!==day)&&<Button onClick={()=>choose(notice.date)}>查看该日</Button>}
+            <Button onClick={undoArrangement}>撤销改期</Button>
+          </div>}
+          {weekly?<><div className="week-actions">
+            <button aria-pressed={showDone} onClick={()=>setShowDone(!showDone)}>{showDone?'隐藏已完成':'显示已完成'}</button>
+            {undo&&<button onClick={()=>save(undo)}>撤销</button>}
+            <button aria-expanded={weekInbox} onClick={()=>setWeekInbox(!weekInbox)}>{weekInbox?'折叠待处理':'展开待处理'}</button>
+          </div>
+          {currentWeek&&<Unfinished key={'week-'+start} plan={plan} cutoff={start} weekly onScheduled={showArrangement}/>}
+          <WeekBoard plan={plan} days={days} showDone={showDone} highlight={notice?.ids} chooseDay={date=>{choose(date);changeView('day')}}/>
+          </>:<>
+          <form className="daily-quick" onSubmit={e=>{e.preventDefault();if(!composing.current&&text.trim()&&(target===day||confirm('保存到原工作日 '+target+'？'))&&put({...blank(target),title:text.trim()}))type('')}}>
           <input aria-label="快速记录" value={text} placeholder={'＋  记一件事，回车加入'+(target===today?'今天':target)+'…'} onCompositionStart={()=>composing.current=true} onCompositionEnd={()=>composing.current=false} onKeyDown={e=>{if(e.key==='Enter'&&e.nativeEvent.isComposing)e.preventDefault()}} onChange={e=>{if(!text)setDraftDate(day);type(e.target.value)}}/>
           <button type="button" onClick={()=>{const a={...blank(target),title:text.trim()};quickDraft.current=a.id;edit(a)}}>{target===today?'今天':target}　·　设时间 / 关联项目</button>
         </form>
+        {day===today&&<Unfinished key={today} plan={plan} cutoff={today} onScheduled={showArrangement}/>}
         <header><h2>{day===today?'今日安排':'当日安排'}</h2>
             <span>已完成 {done} / {list.length}　·　已排 {Math.floor(mins/60)} 小时 {mins%60} 分</span>
             {undo&&<button onClick={()=>save(undo)}>撤销</button>}
@@ -171,8 +222,9 @@ export function DailyBoard(props) {
             {!!done&&<><button className="daily-done" aria-expanded={!fold} onClick={()=>foldDone(!fold)}>{fold?'›':'⌄'}　已完成 · {done}</button>{!fold&&list.filter(a=>a.state==='done').map(row)}</>}
             {!incomplete.length&&<div className="daily-empty"><h2>{list.length?'当日事项已完成':'当天还没有安排'}</h2>
               <button onClick={()=>edit(blank(day))}>从项目挑选或新建事项</button></div>}
+          </>}
           </section>
-          {!collapsed&&<aside className="daily-inbox"><button className="daily-hide" onClick={()=>collapse(true)}>关闭待处理</button><Inbox key={group} initial={group} onOpenTask={props.onOpenTask} plan={plan} day={day} locate={locate}/></aside>}
+          {(weekly?weekInbox:!collapsed)&&<aside className="daily-inbox"><button className="daily-hide" onClick={()=>weekly?setWeekInbox(false):collapse(true)}>关闭待处理</button><Inbox key={group} initial={group} onOpenTask={props.onOpenTask} plan={plan} day={day} locate={locate}/></aside>}
         </div>
       </main>}
     {closing&&<CloseDay plan={plan} rows={incomplete} day={day} close={()=>closeDay(false)}/>}

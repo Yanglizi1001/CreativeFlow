@@ -13,5 +13,6 @@ import './widget-refinements.css';
 import './collaboration/integration.css';
 import './opinion-sorting.css';
 import './daily.css';
+import './desktop-interface.css';
 
 createRoot(document.getElementById('root')).render(<App />);

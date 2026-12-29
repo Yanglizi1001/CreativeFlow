@@ -31,8 +31,44 @@ export default function App() {
   const setReviewGuard=useCallback(fn=>{reviewGuard.current=fn;},[]);
   const guard=(action,cancel)=>reviewGuard.current?reviewGuard.current(action,cancel):action();
   const [view, setView] = useState('today');
+  const [navPreference,setNavPreference]=useState(()=>localStorage.getItem('creative-flow-nav-width')||'auto');
+  const [wideNav,setWideNav]=useState(()=>window.innerWidth>=1280);
+  useEffect(()=>{
+    const update=()=>setWideNav(window.innerWidth>=1280);
+    window.addEventListener('resize',update);
+    return ()=>window.removeEventListener('resize',update);
+  },[]);
+  const navExpanded=wideNav&&(navPreference==='expanded'||navPreference==='auto'&&view!=='review');
+  function toggleNavigation(){
+    const next=navExpanded?'compact':'expanded';
+    setNavPreference(next);
+    localStorage.setItem('creative-flow-nav-width',next);
+  }
   const [dailyHit,setDailyHit]=useState(null);
+  const [monthRequest,setMonthRequest]=useState(null);
+  function openDailyMonth(date){
+    rememberLocation();
+    setMonthRequest(date);
+    setView('calendar');
+  }
   const [projectLevel, setProjectLevel] = useState('overview');
+  const [projectDirectoryOpen,setProjectDirectoryOpen]=useState(false);
+  const [reviewDirectoryOpen,setReviewDirectoryOpen]=useState(false);
+  const directoryButton=useRef(null);
+  const inProjects=view==='projects';
+  const inReview=view==='review';
+  const directory=inProjects
+    ? {id:'project-directory',label:'项目目录',open:projectDirectoryOpen,setOpen:setProjectDirectoryOpen}
+    : inReview
+      ? {id:'review-directory',label:'审阅目录',open:reviewDirectoryOpen,setOpen:setReviewDirectoryOpen}
+      : null;
+  function closeDirectoryWithKeyboard(event){
+    if(event.key!=='Escape'||event.defaultPrevented||!directory?.open)return;
+    if(!event.target.closest?.(`#${directory.id}, .workspace-directory-toggle`))return;
+    event.preventDefault();
+    directory.setOpen(false);
+    directoryButton.current?.focus();
+  }
   const [reviewLevel, setReviewLevel] = useState('center');
   const [reviewScope, setReviewScope] = useState('all');
   const [returnStack, setReturnStack] = useState([]);
@@ -212,23 +248,38 @@ export default function App() {
     ...(reviewLevel==='workspace' && flow.active.task ? [{label:flow.active.task.name,current:true}] : [])
   ] : [{label:({today:'今日',calendar:'日历',feedback:'修改意见',settings:'设置'})[view],current:true}];
   const widgetId=widgets?window.location.hash.split('/')[2]:null;
+  const workspacePath=<div className="workspace-path">
+    {directory&&<Button
+      ref={directoryButton}
+      className="workspace-directory-toggle"
+      icon="folder"
+      aria-expanded={directory.open}
+      aria-controls={directory.open?directory.id:undefined}
+      title={(directory.open?'收起':'展开')+directory.label}
+      onClick={()=>directory.setOpen(open=>!open)}
+    >{directory.label}</Button>}
+    <Breadcrumbs items={pathItems}/>
+    <HistoryButtons flow={flow} onTravel={travel}/>
+    <Button className="workspace-back" icon="left" aria-label="返回上一页" title={returnStack.length ? '返回来源页面' : canGoBack ? '返回上一级' : '暂无上一页'} disabled={!canGoBack} onClick={goBack}>返回</Button>
+  </div>;
   if (widgets) return <ColorProvider flow={flow}>{widgetId?<WidgetDeck id={widgetId} flow={flow} onTravel={travel} onGuardChange={setReviewGuard} onSync={()=>guard(()=>setSyncDialog(true))}/>:<WidgetPreview flow={flow} onTravel={travel} onGuardChange={setReviewGuard} onSync={()=>guard(()=>setSyncDialog(true))}/>}{syncDialog&&flow.space?<SyncDialog flow={flow} onClose={()=>setSyncDialog(false)}/>:null}{switchLock?<div className="space-switch-lock" role="status">正在等待其他窗口确认切换空间…</div>:null}{toast?<div className={`toast ${toast.type}`} role="status">{toast.message}</div>:null}</ColorProvider>;
-  return <ColorProvider flow={flow}><div className="app">
+  return <ColorProvider flow={flow}><div className="app" data-navigation={navExpanded?'expanded':'compact'}>
     <TitleBar onDaily={hit=>guard(()=>{setReturnStack([]);setView('today');setDailyHit(hit)})} onReview={openReview} query={query} setQuery={setQuery} flow={flow} onSpace={()=>guard(()=>setSpaceDialog(true))} onProject={openProject} onTask={openTask} menuItems={menuItems} onClose={()=>guard(()=>window.creativeFlowWindow?.close())} />
-    <NavRail view={view} setView={changeView} />
-    <div className="app-content">
-      {view === 'projects' ? <ProjectExplorer autoCollapseBelow={projectLevel==='task'?1220:0} flow={flow} query={query} onNewProject={openNewProject} onNewTask={() => openNewTask('',flow.active.project?.id)} onProject={openProject} onTask={openTask} /> : null}
-      {view === 'review' ? <ReviewExplorer flow={flow} query={query} onOpen={openReview} onProject={openReviewCenter} /> : null}
+    <NavRail view={view} setView={changeView} expanded={navExpanded} canExpand={wideNav} onToggle={toggleNavigation} />
+    <div className={directory?'app-content directory-layout':'app-content'} onKeyDown={closeDirectoryWithKeyboard}>
+      {directory&&workspacePath}
+      {inProjects&&projectDirectoryOpen&&<ProjectExplorer flow={flow} query={query} onNewProject={openNewProject} onNewTask={()=>openNewTask('',flow.active.project?.id)} onProject={openProject} onTask={openTask}/>}
+      {inReview&&reviewDirectoryOpen&&<ReviewExplorer flow={flow} query={query} onOpen={openReview} onProject={openReviewCenter}/>}
       <section className="main-surface">
-        <div className="workspace-path"><Breadcrumbs items={pathItems}/><HistoryButtons flow={flow} onTravel={travel}/><Button className="workspace-back" icon="left" aria-label="返回上一页" title={returnStack.length ? '返回来源页面' : canGoBack ? '返回上一级' : '暂无上一页'} disabled={!canGoBack} onClick={goBack}>返回</Button></div>
+        {!directory&&workspacePath}
         <div className="workspace-content" key={JSON.stringify([flow.space?.id,flow.space?.memberId])}>
-        {view === 'projects' && projectLevel === 'overview' ? <ProjectOverview flow={flow} onNewProject={openNewProject} onProjectDetail={() => enterProjectLevel('detail')} onTask={() => enterProjectLevel('task')} /> : null}
+        {view === 'projects' && projectLevel === 'overview' ? <ProjectOverview flow={flow} onNewProject={openNewProject} onProjectDetail={() => enterProjectLevel('detail')} onTask={() => enterProjectLevel('task')} onReview={openReview} /> : null}
         {view === 'projects' && projectLevel === 'detail' ? <ProjectDetail flow={flow} onOverview={() => setProjectLevel('overview')} onTask={() => enterProjectLevel('task')} onNewTask={() => openNewTask('',flow.active.project?.id)} /> : null}
         {view === 'projects' && projectLevel === 'task' ? <TaskWorkspace onDeleteVersion={()=>openDeleteVersion()} flow={flow} rightPanel={rightPanel} setRightPanel={setRightPanel} openVersion={() => openVersion()} toast={notify} onOverview={() => setProjectLevel('overview')} onProjectDetail={() => setProjectLevel('detail')} onReview={() => openReview()} /> : null}
         {view === 'review' && reviewLevel === 'center' ? <ReviewCenter onDeleteVersion={openDeleteVersion} onVersionTrash={()=>guard(()=>setLifecycleDialog(true))} key={reviewScope} onAll={()=>setReviewScope('all')} scope={reviewScope} flow={flow} onOpen={openReview} onAddVersion={openVersion} onNewTask={projectId=>openNewTask('',projectId,true)} onNewProject={()=>openNewProject()} createdTarget={createdTarget} /> : null}
         {view === 'review' && reviewLevel === 'workspace' ? <ReviewWorkspace onDeleteVersion={()=>openDeleteVersion()} onVersionTrash={()=>guard(()=>setLifecycleDialog(true))} flow={flow} onPermissions={()=>guard(()=>setPermissionVersion(flow.active.version))} onGuardChange={setReviewGuard} onAddVersion={()=>openVersion()} onNewTask={()=>openNewTask()} onNewProject={()=>openNewProject()} onBack={() => { setReviewScope('all'); setReviewLevel('center'); }} onProject={id => { setReviewScope(id); setReviewLevel('center'); }} toast={notify} /> : null}
-        {view === 'today' ? <DailyBoard onProject={openProject} hit={dailyHit} clearHit={()=>setDailyHit(null)} flow={flow} onReview={openReview} onNewTask={day=>openNewTask(day,undefined,false)} onNewProject={openNewProject} onOpenTask={openTask} /> : null}
-        {view === 'calendar' ? <CalendarView flow={flow} onNewProject={openNewProject} onNewTask={(date,projectId)=>openNewTask(date,projectId,false)} onOpenTask={openTask} onOpenProject={openProject} /> : null}
+        {view === 'today' ? <DailyBoard onMonth={openDailyMonth} onProject={openProject} hit={dailyHit} clearHit={()=>setDailyHit(null)} flow={flow} onReview={openReview} onNewTask={day=>openNewTask(day,undefined,false)} onNewProject={openNewProject} onOpenTask={openTask} /> : null}
+        {view === 'calendar' ? <CalendarView monthRequest={monthRequest} clearMonthRequest={()=>setMonthRequest(null)} flow={flow} onNewProject={openNewProject} onNewTask={(date,projectId)=>openNewTask(date,projectId,false)} onOpenTask={openTask} onOpenProject={openProject} /> : null}
         {view === 'feedback' ? <FeedbackCenter flow={flow} onOpenTask={openTask} /> : null}
         {view === 'settings' ? <SettingsView flow={flow} toast={notify} onConnections={()=>guard(()=>setSpaceDialog(true))} /> : null}
         </div>

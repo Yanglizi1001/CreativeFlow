@@ -11,7 +11,7 @@ OutFile "${BUILD_ROOT}\CreativeFlow-Setup-${APP_VERSION}-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\CreativeFlowDaily\${APP_VERSION}"
 
 VIProductVersion "${APP_BUILD_VERSION}"
-VIAddVersionKey /LANG=2052 "ProductName" "创作流"
+VIAddVersionKey /LANG=2052 "ProductName" "${APP_TITLE}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${APP_TITLE}安装程序"
 VIAddVersionKey /LANG=2052 "FileVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=2052 "CompanyName" "CreativeFlow"

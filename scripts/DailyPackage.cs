@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -20,8 +21,12 @@ class DailyPackage {
  static void Run(string root){
     var child=Process.Start(new ProcessStartInfo(Path.Combine(root,"创作流.exe")){WorkingDirectory=root,UseShellExecute=false});
     if(child.WaitForExit(6000)&&child.ExitCode!=0) {
-      var msg="桌面程序退出，代码 0x"+child.ExitCode.ToString("X8")+"。\n是否在默认浏览器打开离线界面？\n离线数据单独保存，不支持桌面或公司协作功能。";
-      if(Ask(msg))Process.Start(new ProcessStartInfo(Path.Combine(root,"Offline","index.html")){UseShellExecute=true});
+      var msg="桌面程序退出，代码 0x"+child.ExitCode.ToString("X8")+"。";
+      var offline=Path.Combine(root,"Offline","index.html");
+      if(File.Exists(offline)) {
+        if(Ask(msg+"\n是否在默认浏览器打开离线界面？\n离线数据单独保存，不支持桌面或公司协作功能。"))
+          Process.Start(new ProcessStartInfo(offline){UseShellExecute=true});
+      } else MessageBox.Show(msg,Title,MessageBoxButtons.OK,MessageBoxIcon.Error);
     }
  }
 #if HELPER
@@ -55,13 +60,13 @@ class DailyPackage {
 #endif
  static void Extract(string target,Stream payload,string launcher){
     DailyUninstall.EnsureRegularPath(target);
-    if(Directory.Exists(target)&&Directory.GetFileSystemEntries(target).Length!=0){
+    bool replace=Directory.Exists(target)&&Directory.GetFileSystemEntries(target).Length!=0;
+    if(replace){
       DailyUninstall.VerifyOwnership(target,Version);
-      if(File.Exists(Path.Combine(target,"创作流.exe"))){
-        if(launcher!=null)CopyInstallTools(target,launcher,true);
-        return;
-      }
-      throw new IOException("安装文件不完整，请选择一个新的空文件夹。");
+      if(!File.Exists(Path.Combine(target,"创作流.exe")))
+        throw new IOException("安装文件不完整，请选择一个新的空文件夹。");
+      if(launcher==null)return;
+      DailyUninstall.RequireClosed(target,false);
     }
     string stage=Path.Combine(Path.GetDirectoryName(target),".cf-"+Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(stage);
@@ -78,11 +83,14 @@ class DailyPackage {
         list.WriteLine(file.FullName);
       }
     }
-    if(launcher!=null)CopyInstallTools(stage,launcher,false);
+    if(launcher!=null)CopyInstallTools(stage,launcher);
     File.WriteAllText(Path.Combine(stage,".daily-package"),Version);
     DailyUninstall.EnsureRegularPath(target);
-    if(Directory.Exists(target))Directory.Delete(target);
-    Directory.Move(stage,target);
+    if(replace)ReplaceInstalledPayload(target,stage);
+    else {
+      if(Directory.Exists(target))Directory.Delete(target);
+      Directory.Move(stage,target);
+    }
     } finally {
       if(Directory.Exists(stage)){
         DailyUninstall.EnsureRegularPath(stage);
@@ -90,18 +98,64 @@ class DailyPackage {
       }
     }
  }
- static void CopyInstallTools(string target,string launcher,bool repair){
-    CopyInstallTool(target,launcher,"Daily.exe",repair);
-    CopyInstallTool(target,Path.Combine(Path.GetDirectoryName(launcher),"Uninstall.exe"),"Uninstall.exe",repair);
+ static void CopyInstallTools(string target,string launcher){
+    File.Copy(launcher,Path.Combine(target,"Daily.exe"));
+    File.Copy(Path.Combine(Path.GetDirectoryName(launcher),"Uninstall.exe"),Path.Combine(target,"Uninstall.exe"));
  }
- static void CopyInstallTool(string target,string source,string name,bool repair){
-    string installed=Path.Combine(target,name);
-    DailyUninstall.EnsureRegularPath(installed);
-    if(!repair||!File.Exists(installed)){File.Copy(source,installed);return;}
-    string staged=Path.Combine(target,".launcher-"+Guid.NewGuid().ToString("N")+".tmp");
-    File.Copy(source,staged);
-    try{File.Replace(staged,installed,null);}
-    finally{File.Delete(staged);}
+
+ static HashSet<string> ManagedFiles(string root){
+    var files=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach(string file in DailyUninstall.ReadInstalledFiles(root))
+      files.Add(file.Substring(root.Length+1));
+    foreach(string name in new[]{"Daily.exe","Uninstall.exe","files.txt",".daily-package"})files.Add(name);
+    return files;
+ }
+ static void MoveFile(string sourceRoot,string targetRoot,string name){
+    string from=Path.Combine(sourceRoot,name),to=Path.Combine(targetRoot,name);
+    DailyUninstall.EnsureRegularPath(from);
+    DailyUninstall.EnsureRegularPath(to);
+    Directory.CreateDirectory(Path.GetDirectoryName(to));
+    File.Move(from,to);
+ }
+ static void ReplaceInstalledPayload(string target,string stage){
+    var previous=ManagedFiles(target);
+    var next=ManagedFiles(stage);
+    foreach(string name in next){
+      string path=Path.Combine(target,name);
+      DailyUninstall.EnsureRegularPath(path);
+      if(Directory.Exists(path)||File.Exists(path)&&!previous.Contains(name))
+        throw new IOException("安装文件与目录中的其他内容冲突："+name);
+    }
+
+    string backup=Path.Combine(Path.GetDirectoryName(target),".cf-rollback-"+Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(backup);
+    var movedOld=new List<string>();
+    var movedNew=new List<string>();
+    bool keepBackup=false;
+    try{
+      foreach(string name in previous){
+        if(!File.Exists(Path.Combine(target,name)))continue;
+        MoveFile(target,backup,name);
+        movedOld.Add(name);
+      }
+      foreach(string name in next){
+        MoveFile(stage,target,name);
+        movedNew.Add(name);
+      }
+    }catch{
+      try{
+        for(int i=movedNew.Count-1;i>=0;i--)MoveFile(target,stage,movedNew[i]);
+        for(int i=movedOld.Count-1;i>=0;i--)MoveFile(backup,target,movedOld[i]);
+        DailyUninstall.RemoveEmptyPayloadDirectories(target,movedNew);
+      }catch(Exception restoreError){
+        keepBackup=true;
+        throw new IOException("安装未完成，原文件备份位于："+backup,restoreError);
+      }
+      throw;
+    }finally{
+      if(!keepBackup)DailyUninstall.DeleteEntry(backup);
+    }
+    DailyUninstall.RemoveEmptyPayloadDirectories(target,movedOld);
  }
 #if HELPER
  static void WithInstallerLock(Action action){

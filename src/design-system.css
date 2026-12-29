@@ -1,17 +1,17 @@
-/* Creative Flow · Soft graphite. Shared tokens and visual states for all surfaces. */
+/* CreativeFlow · Shared desktop colors and control states. */
 :root {
-  --ink: #29272b;
-  --muted: #77737e;
-  --blue: #3878cf;
-  --blue2: #2767bd;
-  --line: #e8e5eb;
-  --line-strong: #d4d0d9;
-  --canvas: #faf9fb;
-  --soft: #f5f3f6;
+  --ink: #19283f;
+  --muted: #52647a;
+  --blue: #205bd8;
+  --blue2: #194fbf;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e2;
+  --canvas: #f8fafc;
+  --soft: #f3f6f9;
   --surface: #fff;
-  --chrome: #f6f3f7;
-  --hover: #f1eef3;
-  --selected: #eae6ee;
+  --chrome: #f4f6fa;
+  --hover: #edf2f8;
+  --selected: #e7efff;
   --radius: 8px;
   --shadow: 0 10px 36px #29212f12;
   font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
@@ -31,7 +31,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:fo
 .titlebar { background: var(--chrome); border-bottom: 0; }
 .brand { gap: 9px; padding-left: 18px; font-size: 14px; color: var(--ink); }
 .brand .app-mark { width: 24px; height: 24px; }
-.beta-badge { color: #78727e; background: #eae5ed; border: 0; font-size: 9px; letter-spacing: .6px; }
 .global-search { height: 29px; width: min(410px,36vw); border: 1px solid #e0dbe5; border-radius: 9px; background: #ffffffb8; color: var(--muted); }
 .global-search:focus-within { border-color: var(--blue); background: #fff; box-shadow: 0 0 0 2px #3878cf12; }
 .global-search input { color: var(--ink); font-size: 12px; }
@@ -84,8 +83,8 @@ input::placeholder, textarea::placeholder { color: #96909d; opacity: 1; }
 .header-actions, .heading-actions, .task-header-actions { display: flex; align-items: center; gap: 8px; }
 .button { height: 32px; border: 1px solid var(--line-strong); border-radius: 7px; background: #fff; color: #514a58; box-shadow: none; font-size: 12px; gap: 6px; }
 .button:hover:not(:disabled) { background: var(--soft); border-color: #bdb5c5; color: var(--ink); }
-.button.primary, .quick-add button { background: #302d35; border-color: #302d35; color: #fff; box-shadow: 0 1px 2px #211d2b12; }
-.button.primary:hover:not(:disabled), .quick-add button:hover { background: #49434f; border-color: #49434f; color: #fff; }
+.button.primary, .quick-add button { background: var(--blue); border-color: var(--blue); color: #fff; box-shadow: 0 1px 2px #19283f12; }
+.button.primary:hover:not(:disabled), .quick-add button:hover { background: var(--blue2); border-color: var(--blue2); color: #fff; }
 .button.danger-action { color: #b04c4c; border-color: #e2d5d8; }
 .button.danger-action:hover:not(:disabled) { color: #a83838; background: #fff5f4; border-color: #d9adad; }
 .button.danger-confirm { background: #b83c3c; border-color: #b83c3c; color: #fff; }

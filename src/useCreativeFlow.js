@@ -215,8 +215,19 @@ export function useCreativeFlow() {
   const addReviewItem = async (projectId, taskId, versionId, listId, text, time = '') => {
     const createdListId = listId || uid('list');
     const createdItem = { id: uid('item'), text, time, done: false, status: 'todo' };
-    const saved=await updateVersionAt(projectId, taskId, versionId, version => listId ? ({ ...version, lists: version.lists.map(list => list.id !== listId ? list : ({ ...list, items: [...list.items, createdItem] })) }) : ({ ...version, lists: [...version.lists, { id: createdListId, name: '审阅意见', items: [createdItem] }] }), `${time ? `在 ${time} ` : ''}添加了审阅意见`);
-    if(saved===null)return null;
+    const label=`${time ? `在 ${time} ` : ''}添加了审阅意见`;
+    const saved=await setDb(current=>{
+      const project=current.projects.find(row=>row.id===projectId);
+      const task=project?.tasks.find(row=>row.id===taskId);
+      const version=task?.versions.find(row=>row.id===versionId);
+      if(!version||(listId&&!version.lists.some(list=>list.id===listId)))return current;
+      const lists=listId?version.lists.map(list=>list.id===listId?{...list,items:[...list.items,createdItem]}:list):
+        [...version.lists,{id:createdListId,name:'审阅意见',items:[createdItem]}];
+      const nextTask={...task,versions:task.versions.map(row=>row===version?{...version,lists}:row)};
+      return {...current,projects:current.projects.map(row=>row===project?
+        appendActivity({...project,tasks:project.tasks.map(entry=>entry===task?nextTask:entry)},label):row)};
+    },label);
+    if(!saved)return null;
     setSelection({ projectId, taskId, versionId, listId: createdListId });
     return {listId:createdListId,itemId:createdItem.id};
   };

@@ -130,7 +130,7 @@ async function submit(name){props(byClass(name)).onSubmit({preventDefault(){}});
       assert.equal(props(b)['aria-pressed'],b.textContent===active);
     }
   };
-  props(find(n=>n.attrs?.['aria-label']==='后一天')).onClick({});await tick();
+  props(find(n=>n.attrs?.['aria-label']==='下一周')).onClick({});await tick();
   button('回到今天');checkTabs('我的日程');
   for(let i=0;i<4;i++){
     await click('项目任务');byClass('today-page');checkTabs('项目任务');
